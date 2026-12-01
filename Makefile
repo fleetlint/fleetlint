@@ -25,7 +25,7 @@ GOVULNCHECK_VERSION ?= v1.10.0
 # renovate: datasource=go depName=github.com/boumenot/gocover-cobertura
 GOCOVER_VERSION     ?= v1.5.0
 # renovate: datasource=go depName=github.com/go-gremlins/gremlins
-GREMLINS_VERSION    ?= v0.6.0
+GREMLINS_VERSION    ?= v0.7.0
 # Tools are built with this module's toolchain: golangci-lint refuses code that targets a newer Go than it was built with.
 TOOLCHAIN   := $(shell go env GOVERSION)
 # `make tools` installs into bin/tools/, not the GOPATH/bin other projects share and rebuild with
