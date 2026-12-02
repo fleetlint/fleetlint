@@ -1,6 +1,6 @@
 # The release image: GoReleaser puts the binary for each platform at
 # $TARGETPLATFORM/fleetlint. fleetlint runs git, so the base has it.
-FROM cgr.dev/chainguard/git:latest@sha256:d262d6f54ab6e9f57b2f33e4b9ac45a0f7c5ecd945a6e49d5f28c98a06624860
+FROM cgr.dev/chainguard/git:latest@sha256:0968a92a5e0620c772ff6d7527a64d504385eb408cfe75e83e5bfeef4ac66415
 ARG TARGETPLATFORM
 COPY $TARGETPLATFORM/fleetlint /usr/bin/fleetlint
 # A mounted checkout belongs to another user; git refuses it unless trusted.
