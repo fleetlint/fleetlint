@@ -19,7 +19,7 @@ require (
 	github.com/tailscale/hujson v0.0.0-20261208193648-91791f591629
 	golang.org/x/mod v0.43.0
 	golang.org/x/sync v0.25.0
-	oras.land/oras-go/v2 v2.7.0
+	oras.land/oras-go/v2 v2.7.1
 )
 
 require (
