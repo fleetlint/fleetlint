@@ -7,6 +7,10 @@
     "customManagers:makefileVersions",
     "customManagers:githubActionsVersions"
   ],
+  "automerge": true,
+  "platformAutomerge": false,
+  "minimumReleaseAge": "3 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
   "postUpdateOptions": [
     "gomodTidy"
   ],
