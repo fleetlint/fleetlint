@@ -5,6 +5,10 @@ Format: Keep a Changelog. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- The catalog's `ci/check-once` and `ci/tests-once` (info): a commit is checked once per event, and no workflow repeats the check's tests beside it.
+
 ## [0.11.1] - 2026-11-20
 
 ### Fixed

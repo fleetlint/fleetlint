@@ -1139,5 +1139,83 @@
     "go.mod": "module x\n"
    }
   }
+ ],
+ "ci/check-once": [
+  {
+   "message": "more than one workflow runs the whole check",
+   "fail": {
+    "go.mod": "module x\n",
+    ".github/workflows/check.yml": "on:\n  pull_request:\n  push:\n    branches: [main]\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n",
+    ".github/workflows/build.yml": "on:\n  pull_request:\n  push:\n    branches: [main]\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n  build:\n    needs: check\n    runs-on: ubuntu-latest\n    steps:\n      - run: docker build .\n"
+   },
+   "pass": {
+    "go.mod": "module x\n",
+    ".github/workflows/check.yml": "on:\n  pull_request:\n  workflow_call:\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n",
+    ".github/workflows/build.yml": "on:\n  pull_request:\n  push:\n    branches: [main]\njobs:\n  check:\n    if: github.event_name != 'pull_request'\n    uses: ./.github/workflows/check.yml\n  build:\n    needs: check\n    runs-on: ubuntu-latest\n    steps:\n      - run: docker build .\n"
+   }
+  },
+  {
+   "fail": {
+    "go.mod": "module x\n",
+    ".github/workflows/check.yml": "on:\n  pull_request:\n  push:\n    branches: [main]\n  workflow_call:\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n",
+    ".github/workflows/build.yml": "on:\n  push:\n    branches: [main]\njobs:\n  check:\n    uses: ./.github/workflows/check.yml\n  build:\n    needs: check\n    runs-on: ubuntu-latest\n    steps:\n      - run: docker build .\n"
+   },
+   "pass": {
+    "go.mod": "module x\n",
+    ".github/workflows/check.yml": "on:\n  pull_request:\n  push:\n    branches: [main]\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n",
+    ".github/workflows/build.yml": "on:\n  push:\n    tags: ['v*']\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n  build:\n    needs: check\n    runs-on: ubuntu-latest\n    steps:\n      - run: docker build .\n"
+   }
+  },
+  {
+   "fail": {
+    "go.mod": "module x\n",
+    ".gitea/workflows/check.yml": "on:\n  pull_request:\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n",
+    ".gitea/workflows/build.yml": "on:\n  pull_request:\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n  build:\n    needs: check\n    runs-on: ubuntu-latest\n    steps:\n      - run: docker build .\n"
+   },
+   "pass": {
+    "go.mod": "module x\n",
+    ".gitea/workflows/check.yml": "on:\n  pull_request:\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n",
+    ".gitea/workflows/build.yml": "on:\n  pull_request:\n    paths: [web/**]\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n  build:\n    needs: check\n    runs-on: ubuntu-latest\n    steps:\n      - run: docker build .\n"
+   }
+  }
+ ],
+ "ci/tests-once": [
+  {
+   "message": "that the check already runs",
+   "fail": {
+    "go.mod": "module x\n",
+    ".github/workflows/check.yml": "on:\n  pull_request:\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n",
+    ".github/workflows/build.yml": "on:\n  pull_request:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: go test -race ./...\n"
+   },
+   "pass": {
+    "go.mod": "module x\n",
+    ".github/workflows/check.yml": "on:\n  pull_request:\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n",
+    ".github/workflows/build.yml": "on:\n  pull_request:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: docker build .\n"
+   }
+  },
+  {
+   "fail": {
+    "go.mod": "module x\n",
+    ".gitea/workflows/check.yml": "on:\n  pull_request:\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n",
+    ".gitea/workflows/build.yml": "on:\n  pull_request:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: golangci-lint run\n"
+   },
+   "pass": {
+    "go.mod": "module x\n",
+    ".gitea/workflows/check.yml": "on:\n  pull_request:\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n",
+    ".gitea/workflows/build.yml": "on:\n  pull_request:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: go test -tags integration ./...\n"
+   }
+  },
+  {
+   "fail": {
+    "go.mod": "module x\n",
+    ".github/workflows/check.yml": "on:\n  pull_request:\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n",
+    ".github/workflows/build.yml": "on:\n  pull_request:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: pytest\n"
+   },
+   "pass": {
+    "go.mod": "module x\n",
+    ".github/workflows/check.yml": "on:\n  pull_request:\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make check\n",
+    ".github/workflows/build.yml": "on:\n  pull_request:\njobs:\n  test:\n    strategy:\n      matrix:\n        python: ['3.12', '3.14']\n    runs-on: ubuntu-latest\n    steps:\n      - run: pytest\n"
+   }
+  }
  ]
 }
