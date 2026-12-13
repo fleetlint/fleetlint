@@ -98,6 +98,8 @@
   "deps/update-automation",
   "ci/job-timeouts",
   "ci/concurrency-cancel",
+  "ci/check-once",
+  "ci/tests-once",
   "ci/no-pull-request-target",
   "release/signing",
   "release/provenance",
