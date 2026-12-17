@@ -23,7 +23,7 @@ GOLANGCI_VERSION    ?= v2.16.0
 # renovate: datasource=go depName=golang.org/x/vuln
 GOVULNCHECK_VERSION ?= v1.11.0
 # renovate: datasource=go depName=github.com/boumenot/gocover-cobertura
-GOCOVER_VERSION     ?= v1.5.0
+GOCOVER_VERSION     ?= v1.6.0
 # renovate: datasource=go depName=github.com/go-gremlins/gremlins
 GREMLINS_VERSION    ?= v0.8.0
 # Tools are built with this module's toolchain: golangci-lint refuses code that targets a newer Go than it was built with.
