@@ -5,7 +5,7 @@ go 1.27.3
 toolchain go1.27.5
 
 require (
-	cel.dev/cel-go v0.33.4
+	cel.dev/cel-go v0.33.5
 	github.com/BurntSushi/toml v1.6.0
 	github.com/fleetlint/catalog v0.8.1-0.20261217205704-c9eb4e52d6a0
 	github.com/goccy/go-yaml v1.19.2
