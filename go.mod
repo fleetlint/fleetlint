@@ -7,7 +7,7 @@ toolchain go1.27.5
 require (
 	cel.dev/cel-go v0.33.5
 	github.com/BurntSushi/toml v1.6.0
-	github.com/fleetlint/catalog v0.8.1-0.20261227223758-4e777dd86ef1
+	github.com/fleetlint/catalog v0.8.1-0.20261228085843-4578ec6ca5ee
 	github.com/goccy/go-yaml v1.19.2
 	github.com/google/licensecheck v0.3.1
 	github.com/opencontainers/go-digest v1.0.0
