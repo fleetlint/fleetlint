@@ -86,7 +86,10 @@ func EvaluateWith(ctx context.Context, r *repo.Repo, eff *config.Effective, opts
 	}
 	run := &Run{Facts: root, Config: eff, Notes: notes}
 
+	run.Notes = append(run.Notes, scopeNotes(root.Members, eff.File.Scopes)...)
+
 	sub := resolveScopes(root, eff)
+	run.Notes = append(run.Notes, unreadNotes(r, sub)...) //nolint:contextcheck // git runs under the repository's own bounded context
 	scopes := make([]config.Scope, 0, 1+len(sub))
 	scopes = append(scopes, config.Scope{Path: ""})
 	scopes = append(scopes, sub...)
@@ -98,7 +101,7 @@ func EvaluateWith(ctx context.Context, r *repo.Repo, eff *config.Effective, opts
 		}
 		sc.Exceptions = eff.RenameExceptions(sc.Exceptions, sc.Path+"/"+config.FileName)
 		if err := eff.CheckExceptions(sc.Path+"/"+config.FileName, sc.Exceptions, now(opts)); err != nil {
-			return nil, err
+			return nil, &config.InvalidError{Err: err}
 		}
 		run.Scopes = append(run.Scopes, ScopeRun{Path: sc.Path, Facts: f})
 		run.Notes = append(run.Notes, stackNotes(sc.Path, f)...)
@@ -151,20 +154,7 @@ func detectArtifacts(ctx context.Context, r *repo.Repo, root *facts.Facts, eff *
 // kind and name the pin lacks, or a workflow it does not list for a named
 // artifact. A pinned kind without a name covers every instance of the kind.
 func artifactNotes(pinned, detected []facts.Artifact) []string {
-	var extra []string
-	for _, d := range detected {
-		p, ok := covering(pinned, d)
-		switch {
-		case !ok:
-			extra = append(extra, d.String()+" ("+strings.Join(d.Workflows, ", ")+")")
-		case p.Name != "":
-			for _, w := range d.Workflows {
-				if !slices.Contains(p.Workflows, w) {
-					extra = append(extra, d.String()+" from "+w)
-				}
-			}
-		}
-	}
+	extra := UnlistedArtifacts(pinned, detected)
 	if len(extra) == 0 {
 		return nil
 	}
@@ -179,6 +169,26 @@ func artifactNotes(pinned, detected []facts.Artifact) []string {
 	return []string{fmt.Sprintf("facts.artifacts %s; detection also finds %s. List it there, or leave it out on purpose", listed, strings.Join(extra, ", "))}
 }
 
+// UnlistedArtifacts describes the detected artifacts, and the workflows of
+// a named one, that the list does not cover.
+func UnlistedArtifacts(pinned, detected []facts.Artifact) []string {
+	var extra []string
+	for _, d := range detected {
+		p, ok := covering(pinned, d)
+		switch {
+		case !ok:
+			extra = append(extra, d.String()+" ("+strings.Join(d.Workflows, ", ")+")")
+		case p.Name != "":
+			for _, w := range d.Workflows {
+				if !slices.Contains(p.Workflows, w) {
+					extra = append(extra, d.String()+" from "+w)
+				}
+			}
+		}
+	}
+	return extra
+}
+
 func covering(pinned []facts.Artifact, d facts.Artifact) (facts.Artifact, bool) {
 	for _, p := range pinned {
 		if p.Kind == d.Kind && (p.Name == "" || p.Name == d.Name) {
@@ -186,6 +196,39 @@ func covering(pinned []facts.Artifact, d facts.Artifact) (facts.Artifact, bool) 
 		}
 	}
 	return facts.Artifact{}, false
+}
+
+// scopeNotes says which detected subprojects a configured list leaves out:
+// the list replaces detection, so a project added later is not checked. An
+// empty list turns subprojects off and is not second-guessed.
+func scopeNotes(members []string, listed *[]config.Scope) []string {
+	if listed == nil || len(*listed) == 0 {
+		return nil
+	}
+	var extra []string
+	for _, m := range members {
+		if !slices.ContainsFunc(*listed, func(sc config.Scope) bool { return path.Clean(sc.Path) == m }) {
+			extra = append(extra, m)
+		}
+	}
+	if len(extra) == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("scopes: detection also finds the subprojects %s, which are not checked. List them there, or leave them out on purpose", strings.Join(extra, ", "))}
+}
+
+// unreadNotes names the nested configuration files that apply to nothing,
+// because their directory is not checked as a subproject.
+func unreadNotes(r *repo.Repo, scopes []config.Scope) []string {
+	var out []string
+	for _, f := range r.Glob("**/" + config.FileName) {
+		dir := path.Dir(f)
+		if dir == "." || facts.InNotProject(dir) || slices.ContainsFunc(scopes, func(sc config.Scope) bool { return path.Clean(sc.Path) == dir }) {
+			continue
+		}
+		out = append(out, fmt.Sprintf("%s is not read: %s is not checked as a subproject. List it under scopes, or remove the file", f, dir))
+	}
+	return out
 }
 
 // stackNotes says which detected stacks a directory's configured list
@@ -238,18 +281,40 @@ func prepareScope(r *repo.Repo, root facts.Facts, eff *config.Effective, sc conf
 	if err != nil {
 		return nil, facts.Facts{}, sc, err
 	}
-	nested, err := config.LoadNested(r.Root, sc.Path, now(opts))
+	nested, err := eff.LoadNested(r.Root, sc.Path, now(opts))
 	if err != nil {
-		return nil, facts.Facts{}, sc, err
+		return nil, facts.Facts{}, sc, &config.InvalidError{Err: err}
 	}
 	sc = mergeNested(sc, nested)
+	return sr, scopeFacts(sr, root, eff, sc, opts), sc, nil
+}
+
+func scopeFacts(sr *repo.Repo, root facts.Facts, eff *config.Effective, sc config.Scope, opts Options) facts.Facts {
 	ov := eff.ScopeFacts(sc)
 	ov.DetectedVisibility = opts.Visibility
 	ov.FleetTier = opts.Tier
 	f := facts.Discover(sr, ov)
 	f.Artifacts = root.Artifacts // what the repository publishes is decided at the root
 	inheritTier(&f, root)
-	return sr, f, sc, nil
+	return f
+}
+
+// SubprojectFacts are the facts of one subproject under the root
+// configuration alone, whatever its own file says; ok is false when the
+// root configuration does not check the directory.
+func SubprojectFacts(r *repo.Repo, eff *config.Effective, dir string) (f facts.Facts, ok bool, err error) {
+	root := facts.Discover(r, eff.ScopeFacts(config.Scope{}))
+	for _, sc := range resolveScopes(root, eff) {
+		if path.Clean(sc.Path) != dir {
+			continue
+		}
+		sr, err := r.Scoped(dir)
+		if err != nil {
+			return facts.Facts{}, false, err
+		}
+		return scopeFacts(sr, root, eff, sc, Options{}), true, nil
+	}
+	return facts.Facts{}, false, nil
 }
 
 // inheritTier gives a scope whose tier nobody set the repository's when
@@ -318,7 +383,7 @@ func evaluateScope(ctx context.Context, r *repo.Repo, f facts.Facts, eff *config
 	rulesInScope := eff.Rules
 	if sc.Path != "" && len(sc.Overrides) > 0 {
 		if rulesInScope, err = eff.ScopeRules(sc.Path, sc.Overrides); err != nil {
-			return nil, err
+			return nil, &config.InvalidError{Err: err}
 		}
 	}
 	exceptions := append(append([]model.Exception{}, eff.Exceptions...), sc.Exceptions...)

@@ -111,7 +111,8 @@ func usageErrors(cmd *cobra.Command) {
 
 func classify(err error) int {
 	var ce *configError
-	if errors.As(err, &ce) {
+	var scope *config.InvalidError
+	if errors.As(err, &ce) || errors.As(err, &scope) {
 		return ExitConfig
 	}
 	return ExitInternal

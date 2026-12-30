@@ -8,6 +8,19 @@ Format: Keep a Changelog. Versioning: Semantic Versioning.
 ### Added
 
 - The catalog's `ci/check-once` and `ci/tests-once` (info): a commit is checked once per event, and no workflow repeats the check's tests beside it.
+- `fleetlint init` in a subproject's directory writes that subproject's nested `.fleetlint.yaml` (tier and stacks). Before, it wrote a root configuration there, whose `extends` made every run at the root fail.
+- `check` and `fleet` note a detected subproject the `scopes:` list leaves out, and a nested `.fleetlint.yaml` that is not read because its directory is not checked as a subproject.
+
+### Changed
+
+- `fleetlint init` writes what it decides as keys and no longer as comments: `facts.tier` always, `facts.visibility` and `facts.container` when known, and `taskrunner` on a directory that has several. The `# discovered:` line is gone; `fleetlint facts` shows the forge, the layout and the rest.
+- `fleetlint init` can be run again: a `.fleetlint.yaml` that already lists everything detected is left as it is (exit 0). When something is missing, such as a subproject added since, init names it, changes nothing and exits 2; `--force` writes the file anew, as before.
+- Projects without a workspace file are found two directories down (`services/billing/`), not only at the top level. A repository without `scopes:` may be checked in more directories than before; `scopes:` with a list, or `[]`, settles it.
+- **Compatibility:** `facts` of a scope and of a nested file take `tier`, `stacks` and `taskrunner` only. `visibility`, `artifacts`, `forge` and `container` had no effect there and are now a configuration error, as are a tier outside 1 to 3, an unknown stack and an unknown task runner in a nested file. Move them to the root file.
+
+### Fixed
+
+- A mistake in a nested `.fleetlint.yaml` exits 2 (configuration error), not 3.
 
 ## [0.11.1] - 2026-11-20
 

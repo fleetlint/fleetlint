@@ -23,7 +23,7 @@ func workspaceMembers(r *repo.Repo, manifests []string) []string {
 	add := func(dirs []string) {
 		for _, d := range dirs {
 			d = strings.Trim(strings.TrimPrefix(d, "./"), "/")
-			if d != "" && d != "." && !inNotProject(d) && hasManifest(r, d, manifests) && !ownRepo(r, d) {
+			if d != "" && d != "." && !InNotProject(d) && hasManifest(r, d, manifests) && !ownRepo(r, d) {
 				set[d] = true
 			}
 		}
@@ -42,10 +42,10 @@ func workspaceMembers(r *repo.Repo, manifests []string) []string {
 	return out
 }
 
-// inNotProject reports a member under a test, fixture or dependency
+// InNotProject reports a member under a test, fixture or dependency
 // directory: a workspace glob that reaches a fixture's package.json does not
 // make it a project.
-func inNotProject(dir string) bool {
+func InNotProject(dir string) bool {
 	return slices.ContainsFunc(strings.Split(dir, "/"), func(seg string) bool { return stacks.NotProjects[seg] })
 }
 
@@ -199,18 +199,25 @@ func anyStrings(v any) []string {
 	return out
 }
 
-// nestedProjects finds projects that sit in a top-level directory without a
-// workspace file declaring them, such as a `frontend/` with its own
-// package.json next to a Go module. Only tracked manifests one level down
-// count, so dependencies and build output are never mistaken for projects.
+// nestedDepth is how many directories down an undeclared project may sit:
+// `frontend/` and `services/billing/`.
+const nestedDepth = 2
+
+// nestedProjects finds projects without a workspace file declaring them,
+// such as a `frontend/` with its own package.json next to a Go module, or
+// `services/billing/`. Only tracked manifests up to nestedDepth down count,
+// so dependencies and build output are never mistaken for projects; what
+// sits inside a found project belongs to it.
 func nestedProjects(r *repo.Repo, manifests []string) []string {
 	if !r.HasGit() {
 		return nil
 	}
 	set := map[string]bool{}
 	for _, f := range r.TrackedInScope() {
-		dir, name, ok := strings.Cut(f, "/")
-		if !ok || strings.Contains(name, "/") || strings.HasPrefix(dir, ".") || stacks.NotProjects[dir] {
+		dir, name := path.Split(f)
+		dir = strings.TrimSuffix(dir, "/")
+		if dir == "" || strings.Count(dir, "/") >= nestedDepth || InNotProject(dir) ||
+			slices.ContainsFunc(strings.Split(dir, "/"), func(seg string) bool { return strings.HasPrefix(seg, ".") }) {
 			continue
 		}
 		if slices.ContainsFunc(manifests, func(m string) bool { ok, _ := path.Match(m, name); return ok }) {
@@ -219,7 +226,9 @@ func nestedProjects(r *repo.Repo, manifests []string) []string {
 	}
 	out := make([]string, 0, len(set))
 	for d := range set {
-		out = append(out, d)
+		if parent := path.Dir(d); parent == "." || !set[parent] {
+			out = append(out, d)
+		}
 	}
 	sort.Strings(out)
 	return out

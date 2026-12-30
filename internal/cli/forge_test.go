@@ -139,7 +139,7 @@ func TestInitLooksUpVisibility(t *testing.T) {
 	fakeGitHub(t, nil)
 	dir := testutil.GitFixture(t, map[string]string{"go.mod": "module x\n"}, "remote.origin.url", "https://github.com/acme/open.git").Root
 	code, stdout, stderr := runCLI(t, dir, "init")
-	if code != cli.ExitOK || !strings.Contains(stdout, "visibility: public") || !strings.Contains(stdout, "visibility=public tier=1") {
+	if code != cli.ExitOK || !strings.Contains(stdout, "visibility: public") || !strings.Contains(stdout, "\n  tier: 1 ") {
 		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
 	}
 	// Rewriting the file must look the visibility up again, not drop it.
@@ -148,7 +148,7 @@ func TestInitLooksUpVisibility(t *testing.T) {
 	}
 	hidden := testutil.GitFixture(t, map[string]string{"go.mod": "module x\n"}, "remote.origin.url", "git@github.com:acme/hidden.git").Root
 	code, stdout, stderr = runCLI(t, hidden, "init")
-	if code != cli.ExitOK || strings.Contains(stdout, "\nfacts:\n") || !strings.Contains(stderr, "left undetected") {
+	if code != cli.ExitOK || strings.Contains(stdout, "\n  visibility:") || !strings.Contains(stderr, "left undetected") {
 		t.Fatalf("a repository the forge hides stays undetected, with a note: exit %d\n%s\n%s", code, stdout, stderr)
 	}
 }
@@ -160,7 +160,7 @@ func TestInitOnAGitHubEnterpriseRemote(t *testing.T) {
 	t.Setenv("FLEETLINT_FORGE", "")
 	dir := testutil.GitFixture(t, map[string]string{"go.mod": "module x\n"}, "remote.origin.url", "https://github.acme.example/acme/app.git").Root
 	code, stdout, stderr := runCLI(t, dir, "init")
-	if code != cli.ExitOK || !strings.Contains(stdout, "forge=github ") || !strings.Contains(stderr, "pass --forge github:github.acme.example to let fleetlint ask it") {
+	if code != cli.ExitOK || !strings.Contains(stderr, "pass --forge github:github.acme.example to let fleetlint ask it") {
 		t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
 	}
 }

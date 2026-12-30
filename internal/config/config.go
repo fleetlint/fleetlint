@@ -445,22 +445,53 @@ func validateScopes(scopes *[]Scope) error {
 	}
 	roots := 0
 	for _, s := range *scopes {
+		if err := validateScopeFacts(s.Facts); err != nil {
+			return fmt.Errorf("scopes %s: %w", s.Path, err)
+		}
 		if s.Path == "" || strings.HasPrefix(s.Path, "..") || filepath.IsAbs(s.Path) {
 			return fmt.Errorf("scopes: path %q must be a relative path inside the repository", s.Path)
 		}
 		if isRootPath(s.Path) {
 			roots++
 		}
-		for _, r := range []string{s.TaskRunner, s.Facts.TaskRunner} {
-			if r != "" && !slices.Contains(repo.RunnerKinds(), r) {
-				return fmt.Errorf("scopes %s: taskrunner must be one of %s (got %q)", s.Path, strings.Join(repo.RunnerKinds(), ", "), r)
-			}
+		if err := validateRunner(s.TaskRunner); err != nil {
+			return fmt.Errorf("scopes %s: %w", s.Path, err)
 		}
 	}
 	if roots > 1 {
 		return errors.New("scopes: the root (path: .) is listed more than once")
 	}
 	return nil
+}
+
+// validateScopeFacts checks the facts of one directory. Only the tier, the
+// stacks and the task runner are a directory's; the others would have no
+// effect there, so they are refused rather than dropped.
+func validateScopeFacts(f FactOverrides) error {
+	for _, k := range []struct {
+		name string
+		set  bool
+	}{
+		{"visibility", f.Visibility != ""},
+		{"artifacts", f.Artifacts != nil},
+		{"forge", f.Forge != ""},
+		{"container", f.Container != ""},
+	} {
+		if k.set {
+			return fmt.Errorf("facts.%s holds for the whole repository: set it in the root %s", k.name, FileName)
+		}
+	}
+	if f.Tier < 0 || f.Tier > 3 {
+		return errors.New("facts.tier must be 1, 2 or 3")
+	}
+	return validateRunner(f.TaskRunner)
+}
+
+func validateRunner(kind string) error {
+	if kind == "" || slices.Contains(repo.RunnerKinds(), kind) {
+		return nil
+	}
+	return fmt.Errorf("taskrunner must be one of %s (got %q)", strings.Join(repo.RunnerKinds(), ", "), kind)
 }
 
 // validateChoices checks the settings that name a tool or a version.
@@ -582,10 +613,16 @@ type Nested struct {
 // maxConfigLen bounds a configuration file.
 const maxConfigLen = 1 << 20
 
+// InvalidError is a mistake in the configuration of a scope, found while
+// the run evaluates it: the user's to fix, like one in the root file.
+type InvalidError struct{ Err error }
+
+func (e *InvalidError) Error() string { return e.Err.Error() }
+func (e *InvalidError) Unwrap() error { return e.Err }
+
 // LoadNested reads <scope>/.fleetlint.yaml below the repository root. A
 // missing file yields nil.
-func LoadNested(root, scope string, now time.Time) (*Nested, error) {
-	dir := filepath.Join(root, filepath.FromSlash(scope))
+func (e *Effective) LoadNested(root, scope string, now time.Time) (*Nested, error) {
 	b, err := rootfs.ReadIn(root, filepath.Join(filepath.FromSlash(scope), FileName), maxConfigLen)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil //nolint:nilnil // absence is the normal case, not an error
@@ -595,10 +632,10 @@ func LoadNested(root, scope string, now time.Time) (*Nested, error) {
 	}
 	var n Nested
 	if err := yamlsafe.Unmarshal(b, &n, yaml.Strict()); err != nil {
-		return nil, fmt.Errorf("%s/%s: %w", dir, FileName, err)
+		return nil, fmt.Errorf("%s/%s: a subproject's file has version, facts, overrides and exceptions; the rest belongs in the root file: %w", scope, FileName, err)
 	}
-	if err := validateNested(dir, &n); err != nil {
-		return nil, err
+	if err := e.validateNested(&n); err != nil {
+		return nil, fmt.Errorf("%s/%s: %w", scope, FileName, err)
 	}
 	for i := range n.Exceptions {
 		n.Exceptions[i].Expired = expired(n.Exceptions[i].Until, now)
@@ -606,14 +643,17 @@ func LoadNested(root, scope string, now time.Time) (*Nested, error) {
 	return &n, nil
 }
 
-func validateNested(dir string, n *Nested) error {
+func (e *Effective) validateNested(n *Nested) error {
 	if n.Version != 1 {
-		return fmt.Errorf("%s/%s: version must be 1", dir, FileName)
+		return errors.New("version must be 1")
 	}
-	if err := validateExceptions(n.Exceptions); err != nil {
-		return fmt.Errorf("%s/%s: %w", dir, FileName, err)
+	if err := validateScopeFacts(n.Facts); err != nil {
+		return err
 	}
-	return nil
+	if err := checkStacks([]Scope{{Stacks: n.Facts.Stacks}}, e.Stacks, func(string) bool { return false }); err != nil {
+		return fmt.Errorf("%w (the catalog has: %s)", err, strings.Join(stacks.IDs(e.Stacks), ", "))
+	}
+	return validateExceptions(n.Exceptions)
 }
 
 // settleScopes moves the root's settings out of the scope list and reads
