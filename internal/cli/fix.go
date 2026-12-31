@@ -138,6 +138,9 @@ func printPlan(w io.Writer, changes []fix.Change, manual []model.Result, apply b
 		}
 		b.WriteString("\n")
 	}
+	for _, n := range fix.Notes(changes) {
+		b.WriteString("note: " + n + "\n")
+	}
 	if len(changes) > 0 && !apply {
 		fmt.Fprintf(&b, "%d change(s) planned. Re-run with --apply to write them.\n", len(changes))
 	}

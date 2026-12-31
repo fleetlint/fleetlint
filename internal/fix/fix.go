@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -147,6 +148,8 @@ type Change struct {
 	// Old and New are the file's text before and after; both are empty for
 	// an untrack.
 	Old, New string
+	// Note is what is left to do by hand after the change, if anything.
+	Note string
 	// From names the catalogs whose templates the change uses when they are
 	// not the run's catalog source.
 	From string
@@ -171,6 +174,18 @@ type Project struct {
 	Runner, Container string
 	// Vars are the values for placeholders in `set` actions, e.g. license.
 	Vars map[string]string
+	// Read returns a file of the repository, so generated files can fit what
+	// is there; nil when a template is rendered without a repository.
+	Read func(name string) (text string, ok bool)
+}
+
+// Has reports whether the repository has the file.
+func (p Project) Has(name string) bool {
+	if p.Read == nil {
+		return false
+	}
+	_, ok := p.Read(name)
+	return ok
 }
 
 // Composer is implemented by template sources that can assemble a file for
@@ -227,6 +242,17 @@ func planAction(r *repo.Repo, p Project, a Action, tpl Templates, findings []mod
 	return []Change{*c}, nil
 }
 
+// Notes are what the changes leave to do by hand, each once.
+func Notes(changes []Change) []string {
+	var out []string
+	for _, c := range changes {
+		if c.Note != "" && !slices.Contains(out, c.Note) {
+			out = append(out, c.Note)
+		}
+	}
+	return out
+}
+
 // Apply performs planned changes in order and stops at the first error.
 func Apply(changes []Change) error {
 	for _, c := range changes {
@@ -252,6 +278,11 @@ func render(tpl Templates, name string, p Project) ([]byte, error) {
 }
 
 func planTemplate(r *repo.Repo, p Project, a Action, tpl Templates) (*Change, error) {
+	if a.Template == "{taskrunner}" && p.Runner == repo.RunnerNPM {
+		// The package's scripts are the task runner: the missing ones join
+		// them, instead of a Makefile that hides those that work.
+		return planScripts(r, p, tpl)
+	}
 	name := strings.ReplaceAll(a.Template, "{stack}", p.Stack)
 	name = strings.ReplaceAll(name, "{taskrunner}", repo.RunnerFile(p.Runner))
 	// A repository without a stack (documentation, configuration) still gets

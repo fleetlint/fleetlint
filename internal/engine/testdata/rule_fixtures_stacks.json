@@ -1,0 +1,678 @@
+{
+ "ci/sast/ansible": [
+  {
+   "fail": {
+    "Makefile": "audit:\n\tansible-lint\n",
+    "ansible.cfg": "[defaults]\n"
+   },
+   "pass": {
+    "Makefile": "audit:\n\tcheckov -d .\n",
+    "ansible.cfg": "[defaults]\n"
+   }
+  }
+ ],
+ "ci/sast/elixir": [
+  {
+   "fail": {
+    "Makefile": "audit:\n\tmix credo\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   },
+   "message": "Sobelow",
+   "pass": {
+    "Makefile": "audit:\n\tmix sobelow --exit\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   }
+  }
+ ],
+ "ci/sast/helm": [
+  {
+   "fail": {
+    "Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\n",
+    "Makefile": "audit:\n\techo trivy config\n"
+   },
+   "pass": {
+    "Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\n",
+    "Makefile": "audit:\n\tkube-linter lint .\n"
+   }
+  }
+ ],
+ "ci/sast/terraform": [
+  {
+   "fail": {
+    "Makefile": "audit:\n\tpipx install checkov\n",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   },
+   "message": "misconfiguration",
+   "pass": {
+    "Makefile": "audit:\n\ttrivy config --exit-code 1 .\n",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   }
+  },
+  {
+   "pass": {
+    ".github/workflows/c.yml": "on: push\njobs:\n  a:\n    steps:\n      - uses: bridgecrewio/checkov-action@v12\n",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   }
+  }
+ ],
+ "deps/forks-documented/elixir": [
+  {
+   "fail": {
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n      {:b, github: \"a/b\"}\n    ]\n  end\nend\n"
+   },
+   "pass": {
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n      {:b, github: \"a/b\", ref: \"1234567\"} # waits for release 2\n    ]\n  end\nend\n"
+   }
+  }
+ ],
+ "deps/forks-documented/swift": [
+  {
+   "fail": {
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(\n    name: \"A\",\n    products: [.library(name: \"A\", targets: [\"A\"])],\n    dependencies: [\n        .package(url: \"https://example.org/b.git\", branch: \"fix\")\n    ],\n    targets: [.target(name: \"A\")]\n)\n"
+   },
+   "pass": {
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(\n    name: \"A\",\n    products: [.library(name: \"A\", targets: [\"A\"])],\n    dependencies: [\n        .package(url: \"https://example.org/b.git\", branch: \"fix\") // our fix for issue 12\n    ],\n    targets: [.target(name: \"A\")]\n)\n"
+   }
+  }
+ ],
+ "deps/locked-install/elixir": [
+  {
+   "fail": {
+    "Makefile": "tools:\n\tmix deps.get\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n      {:jason, \"~> 1.4\"}\n    ]\n  end\nend\n"
+   },
+   "message": "mix.lock",
+   "pass": {
+    "Makefile": "tools:\n\tmix deps.get --check-locked\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n      {:jason, \"~> 1.4\"}\n    ]\n  end\nend\n"
+   }
+  }
+ ],
+ "deps/locked-install/helm": [
+  {
+   "fail": {
+    "Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\ndependencies:\n  - name: redis\n    version: 1.2.3\n    repository: oci://registry.example.org/charts\n",
+    "Makefile": "lint:\n\thelm dependency update\n"
+   },
+   "message": "Chart.lock",
+   "pass": {
+    "Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\ndependencies:\n  - name: redis\n    version: 1.2.3\n    repository: oci://registry.example.org/charts\n",
+    "Makefile": "lint:\n\thelm dependency build\n"
+   }
+  }
+ ],
+ "deps/locked-install/swift": [
+  {
+   "fail": {
+    "Makefile": "test:\n\tswift test\n",
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(\n    name: \"A\",\n    products: [.library(name: \"A\", targets: [\"A\"])],\n    dependencies: [\n        .package(url: \"https://example.org/b.git\", from: \"1.0.0\")\n    ],\n    targets: [.target(name: \"A\")]\n)\n"
+   },
+   "message": "Package.resolved",
+   "pass": {
+    "Makefile": "test:\n\tswift test --force-resolved-versions\n",
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(\n    name: \"A\",\n    products: [.library(name: \"A\", targets: [\"A\"])],\n    dependencies: [\n        .package(url: \"https://example.org/b.git\", from: \"1.0.0\")\n    ],\n    targets: [.target(name: \"A\")]\n)\n"
+   }
+  }
+ ],
+ "deps/locked-install/terraform": [
+  {
+   "fail": {
+    "Makefile": "lint:\n\tterraform init -backend=false\n",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   },
+   "message": "lock file",
+   "pass": {
+    "Makefile": "lint:\n\tterraform init -backend=false -lockfile=readonly\n",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   }
+  },
+  {
+   "pass": {
+    "Makefile": "lint:\n\tterraform init -backend=false -input=false $$(test -f .terraform.lock.hcl && echo -lockfile=readonly)\n",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   }
+  }
+ ],
+ "deps/unused-check/elixir": [
+  {
+   "fail": {
+    "Makefile": "lint:\n\tmix deps.unlock --all\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   },
+   "pass": {
+    "Makefile": "lint:\n\tmix deps.unlock --check-unused\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   }
+  }
+ ],
+ "deps/unused-check/terraform": [
+  {
+   "fail": {
+    "Makefile": "lint:\n\tterraform validate\n",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   },
+   "pass": {
+    "Makefile": "lint:\n\ttflint --recursive\n",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   }
+  }
+ ],
+ "deps/vulnerability-scan/any": [
+  {
+   "fail": {
+    "Makefile": "audit:\n\tswiftlint\n",
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(\n    name: \"A\",\n    products: [.library(name: \"A\", targets: [\"A\"])],\n    dependencies: [\n        .package(url: \"https://example.org/b.git\", from: \"1.0.0\")\n    ],\n    targets: [.target(name: \"A\")]\n)\n"
+   },
+   "pass": {
+    "Makefile": "audit:\n\ttrivy fs --scanners vuln .\n",
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(\n    name: \"A\",\n    products: [.library(name: \"A\", targets: [\"A\"])],\n    dependencies: [\n        .package(url: \"https://example.org/b.git\", from: \"1.0.0\")\n    ],\n    targets: [.target(name: \"A\")]\n)\n"
+   }
+  }
+ ],
+ "deps/vulnerability-scan/elixir": [
+  {
+   "fail": {
+    "Makefile": "tools:\n\tmix escript.install hex mix_audit 2.1.5\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   },
+   "pass": {
+    "Makefile": "audit:\n\tmix hex.audit\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   }
+  }
+ ],
+ "format/configured/ansible": [
+  {
+   "fail": {
+    "ansible.cfg": "[defaults]\n"
+   },
+   "message": "format",
+   "pass": {
+    ".yamllint": "extends: default\n",
+    "ansible.cfg": "[defaults]\n"
+   }
+  }
+ ],
+ "format/configured/elixir": [
+  {
+   "fail": {
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   },
+   "message": "formatter",
+   "pass": {
+    ".formatter.exs": "[]\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   }
+  }
+ ],
+ "format/configured/swift": [
+  {
+   "fail": {
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"A\", targets: [.target(name: \"A\")])\n"
+   },
+   "message": "no Swift formatter",
+   "pass": {
+    ".swift-format": "{}",
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"A\", targets: [.target(name: \"A\")])\n"
+   }
+  },
+  {
+   "fail": {
+    "Makefile": "lint:\n\tswiftlint\n",
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"A\", targets: [.target(name: \"A\")])\n"
+   },
+   "pass": {
+    "Makefile": "lint:\n\tswift format lint --strict --recursive .\n",
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"A\", targets: [.target(name: \"A\")])\n"
+   }
+  }
+ ],
+ "format/configured/terraform": [
+  {
+   "fail": {
+    "Makefile": "lint:\n\t# terraform fmt\n\ttflint\n",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   },
+   "message": "terraform fmt",
+   "pass": {
+    "Makefile": "lint:\n\tterraform fmt -check -recursive\n",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   }
+  },
+  {
+   "fail": {
+    ".pre-commit-config.yaml": "repos: []\n# terraform_fmt\n",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   },
+   "pass": {
+    ".pre-commit-config.yaml": "repos:\n  - repo: https://github.com/antonbabenko/pre-commit-terraform\n    rev: v1\n    hooks:\n      - id: terraform_fmt\n",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   }
+  }
+ ],
+ "lint/configured/ansible": [
+  {
+   "fail": {
+    "ansible.cfg": "[defaults]\n"
+   },
+   "message": "no ansible-lint",
+   "pass": {
+    ".ansible-lint": "profile: safety\n",
+    "ansible.cfg": "[defaults]\n"
+   }
+  },
+  {
+   "pass": {
+    ".config/ansible-lint.yml": "profile: safety\n",
+    "ansible.cfg": "[defaults]\n"
+   }
+  }
+ ],
+ "lint/configured/elixir": [
+  {
+   "fail": {
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   },
+   "message": "no Credo",
+   "pass": {
+    ".credo.exs": "%{}\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   }
+  },
+  {
+   "pass": {
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n      {:credo, \"~> 1.7\", only: [:dev, :test], runtime: false}\n    ]\n  end\nend\n"
+   }
+  }
+ ],
+ "lint/configured/helm": [
+  {
+   "fail": {
+    "Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\n",
+    "Makefile": "lint:\n\thelm lint .\n"
+   },
+   "message": "--strict",
+   "pass": {
+    "Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\n",
+    "Makefile": "lint:\n\thelm lint --strict .\n"
+   }
+  }
+ ],
+ "lint/configured/swift": [
+  {
+   "fail": {
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"A\", targets: [.target(name: \"A\")])\n"
+   },
+   "message": "no SwiftLint",
+   "pass": {
+    ".swiftlint.yml": "strict: true\n",
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"A\", targets: [.target(name: \"A\")])\n"
+   }
+  }
+ ],
+ "lint/configured/terraform": [
+  {
+   "fail": {
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   },
+   "message": "no TFLint",
+   "pass": {
+    ".tflint.hcl": "x",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   }
+  }
+ ],
+ "lint/strict/ansible": [
+  {
+   "fail": {
+    ".ansible-lint": "profile: basic\n",
+    "ansible.cfg": "[defaults]\n"
+   },
+   "message": "below safety",
+   "pass": {
+    ".ansible-lint": "---\nprofile: production\n",
+    "ansible.cfg": "[defaults]\n"
+   }
+  },
+  {
+   "fail": {
+    ".ansible-lint": "exclude_paths: []\n",
+    "ansible.cfg": "[defaults]\n"
+   }
+  }
+ ],
+ "public/manifest-license/ansible": [
+  {
+   "fail": {
+    "galaxy.yml": "namespace: a\nname: b\n"
+   },
+   "message": "license",
+   "pass": {
+    "galaxy.yml": "namespace: a\nname: b\nlicense:\n  - MIT\n"
+   }
+  }
+ ],
+ "public/manifest-license/elixir": [
+  {
+   "fail": {
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps(), package: [links: %{}]]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   },
+   "message": "license",
+   "pass": {
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps(), package: package()]\n  end\n\n  defp package do\n    [licenses: [\"MIT\"]]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   }
+  }
+ ],
+ "public/manifest-license/helm": [
+  {
+   "fail": {
+    "Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\n"
+   },
+   "message": "license",
+   "pass": {
+    "Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\nannotations:\n  artifacthub.io/license: MIT\n"
+   }
+  }
+ ],
+ "quality/coverage-threshold/elixir": [
+  {
+   "fail": {
+    "Makefile": "test:\n\tmix test --cover\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps(), test_coverage: [summary: [threshold: 0]]]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   },
+   "pass": {
+    "Makefile": "test:\n\tmix test --cover\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   }
+  },
+  {
+   "fail": {
+    "Makefile": "test:\n\tmix test\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   },
+   "pass": {
+    "coveralls.json": "{\"coverage_options\": {\"minimum_coverage\": 80}}",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   }
+  }
+ ],
+ "quality/mutation-gate/elixir": [
+  {
+   "fail": {
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   },
+   "pass": {
+    "Makefile": "mutate:\n\tmix muzak\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   }
+  }
+ ],
+ "quality/mutation-gate/swift": [
+  {
+   "fail": {
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"A\", targets: [.target(name: \"A\")])\n"
+   },
+   "pass": {
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"A\", targets: [.target(name: \"A\")])\n",
+    "muter.conf.yml": "x: 1\n"
+   }
+  }
+ ],
+ "release/api-compatibility/swift": [
+  {
+   "fail": {
+    "Makefile": "api:\n\tswift build\n",
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(\n    name: \"A\",\n    products: [.library(name: \"A\", targets: [\"A\"])],\n    dependencies: [\n        .package(url: \"https://example.org/b.git\", from: \"1.0.0\")\n    ],\n    targets: [.target(name: \"A\")]\n)\n"
+   },
+   "pass": {
+    "Makefile": "api:\n\tswift package diagnose-api-breaking-changes 1.0.0\n",
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(\n    name: \"A\",\n    products: [.library(name: \"A\", targets: [\"A\"])],\n    dependencies: [\n        .package(url: \"https://example.org/b.git\", from: \"1.0.0\")\n    ],\n    targets: [.target(name: \"A\")]\n)\n"
+   }
+  }
+ ],
+ "repo/lockfile-committed/ansible": [
+  {
+   "fail": {
+    "ansible.cfg": "[defaults]\n",
+    "requirements.yml": "collections:\n  - name: community.general\n    version: \">=11.0.0\"\n"
+   },
+   "message": "no exact version",
+   "pass": {
+    "ansible.cfg": "[defaults]\n",
+    "requirements.yml": "collections:\n  - name: community.general\n    version: 11.2.0\nroles:\n  - src: https://example.org/r.git\n    version: v1.2.3\n"
+   }
+  },
+  {
+   "fail": {
+    "ansible.cfg": "[defaults]\n",
+    "collections/requirements.yml": "collections:\n  - a.b\n"
+   },
+   "pass": {
+    "ansible.cfg": "[defaults]\n",
+    "collections/requirements.yml": "collections:\n  - name: a.b\n    version: 1.0.0\n"
+   }
+  },
+  {
+   "fail": {
+    "ansible.cfg": "[defaults]\n",
+    "requirements.yml": "- src: a.b\n"
+   },
+   "pass": {
+    "ansible.cfg": "[defaults]\n",
+    "requirements.yml": "- src: a.b\n  version: 1.0.0\n"
+   }
+  }
+ ],
+ "repo/lockfile-committed/elixir": [
+  {
+   "fail": {
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n      {:jason, \"~> 1.4\"}\n    ]\n  end\nend\n"
+   },
+   "message": "mix.lock",
+   "pass": {
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n      {:jason, \"~> 1.4\"}\n    ]\n  end\nend\n",
+    "mix.lock": "%{}\n"
+   }
+  }
+ ],
+ "repo/lockfile-committed/helm": [
+  {
+   "fail": {
+    "Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\ndependencies:\n  - name: redis\n    version: 1.2.3\n    repository: oci://registry.example.org/charts\n"
+   },
+   "message": "Chart.lock",
+   "pass": {
+    "Chart.lock": "x",
+    "Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\ndependencies:\n  - name: redis\n    version: 1.2.3\n    repository: oci://registry.example.org/charts\n"
+   }
+  }
+ ],
+ "repo/lockfile-committed/swift": [
+  {
+   "fail": {
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(\n    name: \"A\",\n    products: [.library(name: \"A\", targets: [\"A\"])],\n    dependencies: [\n        .package(url: \"https://example.org/b.git\", from: \"1.0.0\")\n    ],\n    targets: [.target(name: \"A\")]\n)\n"
+   },
+   "message": "not tracked",
+   "pass": {
+    "Package.resolved": "{}",
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(\n    name: \"A\",\n    products: [.library(name: \"A\", targets: [\"A\"])],\n    dependencies: [\n        .package(url: \"https://example.org/b.git\", from: \"1.0.0\")\n    ],\n    targets: [.target(name: \"A\")]\n)\n"
+   }
+  }
+ ],
+ "repo/lockfile-committed/terraform": [
+  {
+   "fail": {
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   },
+   "message": "not tracked",
+   "pass": {
+    ".terraform.lock.hcl": "x",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   }
+  }
+ ],
+ "repo/toolchain-pinned/ansible": [
+  {
+   "fail": {
+    "ansible.cfg": "[defaults]\n",
+    "requirements.txt": "ansible-core>=2.20\n"
+   },
+   "message": "no ansible-core",
+   "pass": {
+    "ansible.cfg": "[defaults]\n",
+    "requirements.txt": "ansible-core==2.22.1\n"
+   }
+  },
+  {
+   "fail": {
+    "Makefile": "lint:\n\tansible-lint\n",
+    "ansible.cfg": "[defaults]\n"
+   },
+   "pass": {
+    "Makefile": "ANSIBLE_CORE_VERSION ?= 2.22.1\nlint:\n\tansible-lint\n",
+    "ansible.cfg": "[defaults]\n"
+   }
+  }
+ ],
+ "repo/toolchain-pinned/elixir": [
+  {
+   "fail": {
+    ".tool-versions": "erlang 28.5\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   },
+   "message": "no Elixir",
+   "pass": {
+    ".tool-versions": "erlang 28.5\nelixir 1.20.5\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   }
+  }
+ ],
+ "repo/toolchain-pinned/helm": [
+  {
+   "fail": {
+    ".github/workflows/c.yml": "on: push\njobs:\n  a:\n    steps:\n      - uses: azure/setup-helm@v5\n      - uses: x/y@v1\n        with:\n          version: v4.3.3\n",
+    "Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\n"
+   },
+   "message": "no Helm",
+   "pass": {
+    ".github/workflows/c.yml": "on: push\njobs:\n  a:\n    steps:\n      - uses: azure/setup-helm@v5\n        with:\n          version: v4.3.3\n",
+    "Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\n"
+   }
+  },
+  {
+   "fail": {
+    "Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\n",
+    "mise.toml": "[tools]\nhelm = \"latest\"\n"
+   },
+   "pass": {
+    "Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\n",
+    "mise.toml": "[tools]\nhelm = \"4.3.3\"\n"
+   }
+  }
+ ],
+ "repo/toolchain-pinned/swift": [
+  {
+   "fail": {
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"A\", targets: [.target(name: \"A\")])\n"
+   },
+   "message": "no Swift version",
+   "pass": {
+    ".swift-version": "6.4.4\n",
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"A\", targets: [.target(name: \"A\")])\n"
+   }
+  }
+ ],
+ "repo/toolchain-pinned/terraform": [
+  {
+   "fail": {
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n",
+    "versions.tf": "terraform {\n  required_version = \">= 1.17\"\n}\n"
+   },
+   "message": "no Terraform",
+   "pass": {
+    ".terraform-version": "1.17.3\n",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   }
+  },
+  {
+   "fail": {
+    ".terraform-version": "latest\n",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   },
+   "pass": {
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n",
+    "versions.tf": "terraform {\n  required_version = \"1.17.3\"\n}\n"
+   }
+  }
+ ],
+ "types/strict/elixir": [
+  {
+   "fail": {
+    "Makefile": "lint:\n\tmix compile\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   },
+   "message": "type warnings",
+   "pass": {
+    "Makefile": "lint:\n\tmix compile --warnings-as-errors\n",
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps()]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   }
+  },
+  {
+   "pass": {
+    "mix.exs": "defmodule A.MixProject do\n  use Mix.Project\n\n  def project do\n    [app: :a, version: \"0.1.0\", deps: deps(), elixirc_options: [warnings_as_errors: true]]\n  end\n\n  defp deps do\n    [\n    ]\n  end\nend\n"
+   }
+  }
+ ],
+ "types/strict/helm": [
+  {
+   "fail": {
+    "Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\n"
+   },
+   "message": "values.schema.json",
+   "pass": {
+    "Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\n",
+    "values.schema.json": "{}"
+   }
+  }
+ ],
+ "types/strict/swift": [
+  {
+   "fail": {
+    "Package.swift": "// swift-tools-version: 5.10\nlet package = Package(name: \"A\")\n"
+   },
+   "message": "Swift 6",
+   "pass": {
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"A\", targets: [.target(name: \"A\")])\n"
+   }
+  },
+  {
+   "fail": {
+    "A.xcodeproj/project.pbxproj": "SWIFT_VERSION = 5.0;\n"
+   },
+   "pass": {
+    "A.xcodeproj/project.pbxproj": "SWIFT_VERSION = 6.0;\n"
+   }
+  },
+  {
+   "fail": {
+    "Package.swift": "// swift-tools-version: 6.0\nlet package = Package(name: \"A\", swiftLanguageModes: [.v5])\n"
+   },
+   "pass": {
+    "Package.swift": "// swift-tools-version: 5.10\nlet x = [.enableExperimentalFeature(\"StrictConcurrency\")]\n"
+   }
+  }
+ ],
+ "types/strict/terraform": [
+  {
+   "fail": {
+    ".github/workflows/c.yml": "on: push\njobs:\n  a:\n    steps:\n      - run: |\n          terraform plan\n",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   },
+   "message": "validate",
+   "pass": {
+    ".github/workflows/c.yml": "on: push\njobs:\n  a:\n    steps:\n      - run: |\n          tofu init -backend=false\n          tofu validate\n",
+    "main.tf": "provider \"aws\" {\n  region = \"eu-central-1\"\n}\n"
+   }
+  }
+ ]
+}

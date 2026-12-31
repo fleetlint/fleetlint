@@ -38,7 +38,8 @@ type Def struct {
 	LockfileMaintenance bool `yaml:"lockfile_maintenance,omitempty" json:"lockfile_maintenance,omitempty"`
 }
 
-// Devcontainer names the dev container feature (with options) or image.
+// Devcontainer names the dev container feature (with options) or image, or
+// both when the image lacks something the feature adds.
 type Devcontainer struct {
 	Feature string         `yaml:"feature,omitempty" json:"feature,omitempty"`
 	Options map[string]any `yaml:"options,omitempty" json:"options,omitempty"`

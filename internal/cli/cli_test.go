@@ -623,7 +623,7 @@ func TestFixCoversNestedProjects(t *testing.T) {
 	if !strings.Contains(string(hooks), "id: golangci-lint") || !strings.Contains(string(hooks), "id: eslint-frontend") {
 		t.Errorf("hooks must cover both stacks:\n%s", hooks)
 	}
-	if !strings.Contains(string(workflow), "actions/setup-go") || !strings.Contains(string(workflow), "node-version-file: frontend/.nvmrc") {
+	if !strings.Contains(string(workflow), "actions/setup-go") || !strings.Contains(string(workflow), `node-version: "26"`) || !strings.Contains(string(workflow), "working-directory: frontend") {
 		t.Errorf("workflow must set up both toolchains:\n%s", workflow)
 	}
 	_, out, _ := runCLI(t, dir, "check")
@@ -914,5 +914,93 @@ func TestInitListsArtifactsAndCheckNotesDrift(t *testing.T) {
 	_, _, errOut = runCLI(t, dir, "check")
 	if !strings.Contains(errOut, "fleetlint: .fleetlint.yaml: facts.artifacts lists image ghcr.io/x/b, image ghcr.io/x/${{ github.repository }}; detection also finds image ghcr.io/x/c (.github/workflows/release-3.yml). List it there, or leave it out on purpose") {
 		t.Errorf("check must note the image the list lacks:\n%s", errOut)
+	}
+}
+
+// The npm scripts are a Node project's task runner: fix adds the missing
+// ones, keeps those that work and writes no Makefile that would hide them,
+// and what the hook and the workflow call exists afterwards.
+func TestFixKeepsNodeScripts(t *testing.T) {
+	t.Parallel()
+	dir := testutil.GitFixture(t, map[string]string{
+		"package.json":      "{\n  \"name\": \"a\",\n  \"scripts\": {\n    \"test\": \"jest\",\n    \"lint\": \"eslint src && tsc\"\n  },\n  \"devDependencies\": {\"eslint\": \"^9\"}\n}\n",
+		"package-lock.json": "{}", ".fleetlint.yaml": "version: 1\nextends: [fleetlint:recommended]\nfacts: {tier: 2}\n",
+	}).Root
+	code, out, errOut := runCLI(t, dir, "fix", "--apply")
+	if code != cli.ExitOK || !strings.Contains(out, "note: package.json has new devDependencies") {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	if !strings.Contains(out, "raise eslint from ^9 to ^10") {
+		t.Errorf("an ESLint too old for the added plugins is named:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "Makefile")); err == nil {
+		t.Error("a Makefile would take over from the scripts")
+	}
+	pkg, _ := os.ReadFile(filepath.Join(dir, "package.json"))
+	for _, want := range []string{`"test": "jest"`, `"lint": "eslint src && tsc"`, `"check": "npm run lint && `, `"prettier": "^`} {
+		if !strings.Contains(string(pkg), want) {
+			t.Errorf("package.json lacks %s:\n%s", want, pkg)
+		}
+	}
+	workflow, _ := os.ReadFile(filepath.Join(dir, ".github/workflows/check.yml"))
+	hooks, _ := os.ReadFile(filepath.Join(dir, ".pre-commit-config.yaml"))
+	if !strings.Contains(string(workflow), "run: npm run check") || !strings.Contains(string(hooks), "entry: npm run check") || strings.Contains(string(workflow), ".nvmrc") {
+		t.Errorf("workflow and hook call the script, on a Node version that needs no missing file:\n%s", workflow)
+	}
+	if code, out, _ := runCLI(t, dir, "check"); code != cli.ExitOK {
+		t.Errorf("no error is left:\n%s", out)
+	}
+}
+
+// Every stack whose commands the catalog knows, and a repository without
+// code, has no error left after fix.
+func TestFixLeavesNoErrors(t *testing.T) {
+	t.Parallel()
+	for name, files := range map[string]map[string]string{
+		"docs":               {"README.md": "# Guide\n"},
+		"go":                 {"go.mod": "module x\n\ngo 1.26.0\n"},
+		"python":             {"pyproject.toml": "[project]\nname = \"x\"\nversion = \"0.1.0\"\n", "uv.lock": "version = 1\n"},
+		"terraform":          {"main.tf": "variable \"a\" {}\n"},
+		"helm":               {"Chart.yaml": "apiVersion: v2\nname: a\nversion: 0.1.0\n"},
+		"ansible":            {"ansible.cfg": "[defaults]\n"},
+		"swift":              {"Package.swift": "// swift-tools-version: 6.0\n"},
+		"elixir":             {"mix.exs": "defmodule A.MixProject do\nend\n"},
+		"infra next to code": {"go.mod": "module x\n\ngo 1.26.0\n", "ansible.cfg": "[defaults]\n", "package.json": "{\"scripts\": {\"docs\": \"typedoc\"}}", "package-lock.json": "{}"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			files[".fleetlint.yaml"] = "version: 1\nextends: [fleetlint:recommended]\nfacts: {tier: 2}\n"
+			dir := testutil.GitFixture(t, files).Root
+			if code, out, errOut := runCLI(t, dir, "fix", "--apply"); code != cli.ExitOK {
+				t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+			}
+			if code, out, _ := runCLI(t, dir, "check"); code != cli.ExitOK {
+				t.Errorf("exit %d\n%s", code, out)
+			}
+			workflow, _ := os.ReadFile(filepath.Join(dir, ".github/workflows/check.yml"))
+			if !strings.Contains(string(workflow), "run: make check") {
+				t.Errorf("the workflow runs the Makefile:\n%s", workflow)
+			}
+			if name == "infra next to code" && !strings.Contains(string(workflow), "actions/setup-go") {
+				t.Error("every stack at the root has its toolchain")
+			}
+		})
+	}
+}
+
+// npm's placeholder test script always fails, so fix replaces it; any other
+// test script is the project's own.
+func TestFixReplacesThePlaceholderTestScript(t *testing.T) {
+	t.Parallel()
+	dir := testutil.GitFixture(t, map[string]string{
+		"package.json":      `{"scripts": {"test": "echo \"Error: no test specified\" && exit 1"}}`,
+		"package-lock.json": "{}", ".fleetlint.yaml": "version: 1\nextends: [fleetlint:recommended]\nfacts: {tier: 2}\n",
+	}).Root
+	if code, out, errOut := runCLI(t, dir, "fix", "--apply"); code != cli.ExitOK {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	pkg, _ := os.ReadFile(filepath.Join(dir, "package.json"))
+	if strings.Contains(string(pkg), "no test specified") || !strings.Contains(string(pkg), `"test": "node --test`) {
+		t.Errorf("the placeholder is replaced:\n%s", pkg)
 	}
 }
