@@ -102,7 +102,7 @@ func runFix(cmd *cobra.Command, g *globals, code *int, rules []string, apply, al
 		return err
 	}
 	noteDir(g, r, run)
-	changes, manual, err := fixplan.Plan(r, run, rules)
+	changes, manual, err := fixplan.Plan(r, run, Version, rules)
 	if err != nil {
 		return &configError{err}
 	}

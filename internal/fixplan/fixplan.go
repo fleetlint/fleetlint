@@ -16,15 +16,16 @@ import (
 )
 
 // Plan plans the failing rules of a run (all, or those in only); a rule
-// that cannot be planned stops the plan.
-func Plan(r *repo.Repo, run *engine.Run, only []string) ([]fix.Change, []model.Result, error) {
-	return PlanEach(r, run, only, func(id string, err error) error { return fmt.Errorf("rule %s: %w", id, err) })
+// that cannot be planned stops the plan. version is the running fleetlint's,
+// which a generated workflow installs.
+func Plan(r *repo.Repo, run *engine.Run, version string, only []string) ([]fix.Change, []model.Result, error) {
+	return PlanEach(r, run, version, only, func(id string, err error) error { return fmt.Errorf("rule %s: %w", id, err) })
 }
 
 // PlanEach plans the failing rules and returns the changes and the
 // results whose fix is not mechanical. onErr decides whether a rule that
 // cannot be planned stops the plan (an error) or is passed over (nil).
-func PlanEach(r *repo.Repo, run *engine.Run, only []string, onErr func(id string, err error) error) ([]fix.Change, []model.Result, error) {
+func PlanEach(r *repo.Repo, run *engine.Run, version string, only []string, onErr func(id string, err error) error) ([]fix.Change, []model.Result, error) {
 	want := map[string]bool{}
 	for _, id := range only {
 		want[id] = true
@@ -36,7 +37,7 @@ func PlanEach(r *repo.Repo, run *engine.Run, only []string, onErr func(id string
 		if res.Status != model.StatusFail || (len(want) > 0 && !want[res.Rule.ID]) {
 			continue
 		}
-		planned, err := planRule(r, run, res)
+		planned, err := planRule(r, run, version, res)
 		if err != nil {
 			if err := onErr(res.Rule.ID, err); err != nil {
 				return nil, nil, err
@@ -56,13 +57,13 @@ func PlanEach(r *repo.Repo, run *engine.Run, only []string, onErr func(id string
 // rule has actions and they plan at least one change for this repository.
 // A rule with a template is not fixable when the file already exists.
 // The planned file edits go on the result for SARIF.
-func MarkFixable(r *repo.Repo, run *engine.Run) {
+func MarkFixable(r *repo.Repo, run *engine.Run, version string) {
 	for i := range run.Results {
 		res := &run.Results[i]
 		if res.Status != model.StatusFail {
 			continue
 		}
-		planned, err := planRule(r, run, *res)
+		planned, err := planRule(r, run, version, *res)
 		res.Fixable = err == nil && len(planned) > 0
 		res.Edits = nil
 		if res.Fixable {
@@ -107,7 +108,7 @@ func appendUnique(changes []fix.Change, seen map[string]bool, planned []fix.Chan
 
 // planRule returns the changes for one failing rule in its scope, with paths
 // made repo-relative; an empty result means the fix is not mechanical.
-func planRule(r *repo.Repo, run *engine.Run, res model.Result) ([]fix.Change, error) {
+func planRule(r *repo.Repo, run *engine.Run, version string, res model.Result) ([]fix.Change, error) {
 	actions, err := fix.Decode(res.Rule.Fix.Actions)
 	if err != nil || len(actions) == 0 {
 		return nil, err
@@ -120,6 +121,7 @@ func planRule(r *repo.Repo, run *engine.Run, res model.Result) ([]fix.Change, er
 		}
 	}
 	p := project(scope, run, res.Scope)
+	p.Version = version
 	p.Vars = map[string]string{}
 	if id := fix.DetectLicense(r); id != "" {
 		p.Vars["license"] = id

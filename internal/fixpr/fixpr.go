@@ -196,8 +196,8 @@ func plan(ctx context.Context, wt *repo.Repo, opts Options) (*engine.Run, []fix.
 	if err != nil {
 		return nil, nil, err
 	}
-	fixplan.MarkFixable(wt, run)
-	changes, _, err := fixplan.PlanEach(wt, run, opts.Rules, func(string, error) error { return nil })
+	fixplan.MarkFixable(wt, run, opts.Version)
+	changes, _, err := fixplan.PlanEach(wt, run, opts.Version, opts.Rules, func(string, error) error { return nil })
 	return run, changes, err
 }
 

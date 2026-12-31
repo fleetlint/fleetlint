@@ -62,7 +62,7 @@ func (f *Fixer) PullRequest(ctx context.Context, e Entry, r *repo.Repo) (string,
 func (f *Fixer) Fix(name string, r *repo.Repo, run *engine.Run) (int, error) {
 	// A rule that cannot be planned here is left to a person; the others go ahead.
 	var skipped []string
-	changes, _, err := fixplan.PlanEach(r, run, f.Rules, func(id string, err error) error {
+	changes, _, err := fixplan.PlanEach(r, run, f.Version, f.Rules, func(id string, err error) error {
 		skipped = append(skipped, fmt.Sprintf("  skipped %s: %v\n", id, err))
 		return nil
 	})

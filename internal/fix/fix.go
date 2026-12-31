@@ -177,6 +177,9 @@ type Project struct {
 	// Read returns a file of the repository, so generated files can fit what
 	// is there; nil when a template is rendered without a repository.
 	Read func(name string) (text string, ok bool)
+	// Version is the running fleetlint's. A workflow installs it when the
+	// template names an older one, which may not know the configuration.
+	Version string
 }
 
 // Has reports whether the repository has the file.
