@@ -491,6 +491,27 @@ func TestNestedConfigInScope(t *testing.T) {
 	}
 }
 
+// Fleet mode evaluates one configuration twice (before and after fixing):
+// the nested settings of the first run must not look like the root's in the
+// second.
+func TestNestedConfigEvaluatedTwice(t *testing.T) {
+	t.Parallel()
+	r := testutil.GitFixture(t, map[string]string{
+		"api/go.mod":          "module a\n",
+		"api/.fleetlint.yaml": "version: 1\noverrides:\n  lint/configured/go: {severity: error}\n",
+		config.FileName:       "version: 1\nscopes:\n  - path: api\n    overrides: {types/strict: {severity: error}}\n",
+	})
+	eff, err := config.Load(r.Root, config.Options{Loader: catalog.Loader{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := engine.Evaluate(context.Background(), r, eff); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestMalformedBudgetIsRuleError(t *testing.T) {
 	t.Parallel()
 	cfg := "version: 1\nextends: [fleetlint:recommended]\nfacts: {tier: 2}\noverrides:\n  quality/check-passes: {params: {budget: soon}}\n"

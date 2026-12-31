@@ -47,7 +47,10 @@ func init() {
 }
 
 type globals struct {
-	path    string
+	path string
+	// dir is where path lies inside the repository, set by load; "" when
+	// path is the repository itself.
+	dir     string
 	format  string
 	failOn  string
 	color   bool
@@ -81,7 +84,7 @@ func newRoot(g *globals, code *int, stdout, stderr io.Writer) *cobra.Command {
 		Version:       Version + "\ncatalog " + catalog.ModuleVersion() + " (" + catalog.ModulePath + ")",
 	}
 	root.Flags().Bool("version", false, "print the version") // explicit so cobra does not claim -v
-	root.PersistentFlags().StringVarP(&g.path, "path", "C", ".", "repository root")
+	root.PersistentFlags().StringVarP(&g.path, "path", "C", ".", "repository, or a directory in it")
 	root.PersistentFlags().StringArrayVar(&g.require, "require", nil, "catalog that must be part of the effective config (name, ref or ref#sha256-<digest>); repeatable; exit 2 when missing")
 	root.PersistentFlags().BoolVar(&g.color, "color", isTerminal(stdout), "colored output")
 	_ = root.PersistentFlags().SetAnnotation("color", docs.DefaultAnnotation, []string{"on when stdout is a terminal and `NO_COLOR` is unset"})
@@ -111,7 +114,8 @@ func usageErrors(cmd *cobra.Command) {
 
 func classify(err error) int {
 	var ce *configError
-	if errors.As(err, &ce) {
+	var scope *config.InvalidError
+	if errors.As(err, &ce) || errors.As(err, &scope) {
 		return ExitConfig
 	}
 	return ExitInternal
@@ -122,8 +126,14 @@ type configError struct{ err error }
 func (e *configError) Error() string { return e.err.Error() }
 func (e *configError) Unwrap() error { return e.err }
 
+// load opens the repository g.path is or lies in, with its configuration:
+// policy is resolved at the root, wherever the command was started.
 func load(ctx context.Context, g *globals) (*repo.Repo, *config.Effective, error) {
-	r, err := repo.Open(ctx, g.path)
+	at := g.path
+	if root, sub, ok := enclosingRepo(g.path); ok {
+		at, g.dir = root, sub
+	}
+	r, err := repo.Open(ctx, at)
 	if err != nil {
 		return nil, nil, &configError{err}
 	}
@@ -141,6 +151,18 @@ func load(ctx context.Context, g *globals) (*repo.Repo, *config.Effective, error
 		fmt.Fprintf(g.stderr, "fleetlint: %s: %s\n", config.FileName, d) //nolint:errcheck // a warning on stderr
 	}
 	return r, eff, nil
+}
+
+// noteDir says what a run started below the root reports on.
+func noteDir(g *globals, r *repo.Repo, run *engine.Run) {
+	if g.dir == "" {
+		return
+	}
+	about := fmt.Sprintf("%s is not a subproject; this is about the whole repository %s", g.dir, r.Root)
+	if run.Project != "" {
+		about = fmt.Sprintf("this is about %s only, a subproject of %s", run.Project, r.Root)
+	}
+	fmt.Fprintf(g.stderr, "fleetlint: %s\n", about) //nolint:errcheck // a note on stderr
 }
 
 // notACollection refuses a directory without git that holds repositories:
@@ -166,10 +188,11 @@ func checkCmd(g *globals, code *int) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			run, err := engine.EvaluateWith(cmd.Context(), r, eff, engine.Options{Deep: g.deep})
+			run, err := engine.EvaluateWith(cmd.Context(), r, eff, engine.Options{Deep: g.deep, Dir: g.dir})
 			if err != nil {
 				return err
 			}
+			noteDir(g, r, run)
 			for _, n := range run.Notes {
 				fmt.Fprintf(g.stderr, "fleetlint: %s: %s\n", config.FileName, n) //nolint:errcheck // a note on stderr
 			}
@@ -222,12 +245,14 @@ func factsCmd(g *globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			run, err := engine.Evaluate(cmd.Context(), r, eff)
+			run, err := engine.EvaluateWith(cmd.Context(), r, eff, engine.Options{Dir: g.dir})
 			if err != nil {
 				return err
 			}
+			noteDir(g, r, run)
 			if asJSON {
-				return writeJSON(cmd.OutOrStdout(), run.Facts)
+				_, f := run.Reported()
+				return writeJSON(cmd.OutOrStdout(), f)
 			}
 			return writeFacts(cmd.OutOrStdout(), run)
 		},

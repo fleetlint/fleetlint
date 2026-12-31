@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -39,6 +40,22 @@ type Run struct {
 	// artifacts: a pin replaces detection, so the configuration should
 	// list them or leave them out knowingly.
 	Notes []string
+	// Project is the subproject the results are limited to (Options.Dir);
+	// "" is the whole repository. Scopes lists every directory either way.
+	Project string
+}
+
+// Reported is the name and the facts of what the results are about: the
+// repository, or the one subproject they are limited to.
+func (r *Run) Reported() (string, facts.Facts) {
+	if r.Project != "" {
+		for _, s := range r.Scopes {
+			if s.Path == r.Project {
+				return r.Facts.Name + "/" + path.Clean(s.Path), s.Facts
+			}
+		}
+	}
+	return r.Facts.Name, r.Facts
 }
 
 // BaselineInfo summarizes how the baseline applied to this run.
@@ -67,6 +84,10 @@ type Options struct {
 	Visibility facts.Visibility
 	// Tier is what a fleet file sets; the configuration file wins over it.
 	Tier int
+	// Dir is the directory the run was started in, relative to the root.
+	// Inside a subproject the results are that subproject's only; anywhere
+	// else, and when empty, they are the whole repository's.
+	Dir string
 }
 
 // Evaluate runs every applicable rule for the root and each configured scope.
@@ -84,9 +105,11 @@ func EvaluateWith(ctx context.Context, r *repo.Repo, eff *config.Effective, opts
 	if err != nil {
 		return nil, err
 	}
-	run := &Run{Facts: root, Config: eff, Notes: notes}
-
-	sub := resolveScopes(root, eff)
+	sub := resolveScopes(r, root, eff) //nolint:contextcheck // git runs under the repository's own bounded context
+	run := &Run{Facts: root, Config: eff, Project: projectOf(opts.Dir, sub)}
+	if run.Project == "" {
+		run.Notes = slices.Concat(notes, scopeNotes(root.Members, eff.File.Scopes, sub), unreadNotes(r, sub)) //nolint:contextcheck // as above
+	}
 	scopes := make([]config.Scope, 0, 1+len(sub))
 	scopes = append(scopes, config.Scope{Path: ""})
 	scopes = append(scopes, sub...)
@@ -98,9 +121,12 @@ func EvaluateWith(ctx context.Context, r *repo.Repo, eff *config.Effective, opts
 		}
 		sc.Exceptions = eff.RenameExceptions(sc.Exceptions, sc.Path+"/"+config.FileName)
 		if err := eff.CheckExceptions(sc.Path+"/"+config.FileName, sc.Exceptions, now(opts)); err != nil {
-			return nil, err
+			return nil, &config.InvalidError{Err: err}
 		}
 		run.Scopes = append(run.Scopes, ScopeRun{Path: sc.Path, Facts: f})
+		if run.Project != "" && sc.Path != run.Project {
+			continue // its configuration is validated, its rules are not run
+		}
 		run.Notes = append(run.Notes, stackNotes(sc.Path, f)...)
 		run.ScopeExceptions = append(run.ScopeExceptions, sc.Exceptions...)
 		results, err := evaluateScope(ctx, sr, f, eff, sc, hostsMembers, opts)
@@ -151,20 +177,7 @@ func detectArtifacts(ctx context.Context, r *repo.Repo, root *facts.Facts, eff *
 // kind and name the pin lacks, or a workflow it does not list for a named
 // artifact. A pinned kind without a name covers every instance of the kind.
 func artifactNotes(pinned, detected []facts.Artifact) []string {
-	var extra []string
-	for _, d := range detected {
-		p, ok := covering(pinned, d)
-		switch {
-		case !ok:
-			extra = append(extra, d.String()+" ("+strings.Join(d.Workflows, ", ")+")")
-		case p.Name != "":
-			for _, w := range d.Workflows {
-				if !slices.Contains(p.Workflows, w) {
-					extra = append(extra, d.String()+" from "+w)
-				}
-			}
-		}
-	}
+	extra := UnlistedArtifacts(pinned, detected)
 	if len(extra) == 0 {
 		return nil
 	}
@@ -179,6 +192,26 @@ func artifactNotes(pinned, detected []facts.Artifact) []string {
 	return []string{fmt.Sprintf("facts.artifacts %s; detection also finds %s. List it there, or leave it out on purpose", listed, strings.Join(extra, ", "))}
 }
 
+// UnlistedArtifacts describes the detected artifacts, and the workflows of
+// a named one, that the list does not cover.
+func UnlistedArtifacts(pinned, detected []facts.Artifact) []string {
+	var extra []string
+	for _, d := range detected {
+		p, ok := covering(pinned, d)
+		switch {
+		case !ok:
+			extra = append(extra, d.String()+" ("+strings.Join(d.Workflows, ", ")+")")
+		case p.Name != "":
+			for _, w := range d.Workflows {
+				if !slices.Contains(p.Workflows, w) {
+					extra = append(extra, d.String()+" from "+w)
+				}
+			}
+		}
+	}
+	return extra
+}
+
 func covering(pinned []facts.Artifact, d facts.Artifact) (facts.Artifact, bool) {
 	for _, p := range pinned {
 		if p.Kind == d.Kind && (p.Name == "" || p.Name == d.Name) {
@@ -186,6 +219,56 @@ func covering(pinned []facts.Artifact, d facts.Artifact) (facts.Artifact, bool) 
 		}
 	}
 	return facts.Artifact{}, false
+}
+
+// scopeNotes says which detected subprojects a configured list leaves out:
+// the list replaces detection, so a project added later is not checked. An
+// empty list turns subprojects off and is not second-guessed.
+func scopeNotes(members []string, listed *[]config.Scope, checked []config.Scope) []string {
+	if listed == nil || len(*listed) == 0 {
+		return nil
+	}
+	var extra []string
+	for _, m := range members {
+		if !hasScope(checked, m) {
+			extra = append(extra, m)
+		}
+	}
+	if len(extra) == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("scopes: detection also finds the subprojects %s, which are not checked. List them there, or leave them out on purpose", strings.Join(extra, ", "))}
+}
+
+func hasScope(scopes []config.Scope, dir string) bool {
+	return slices.ContainsFunc(scopes, func(sc config.Scope) bool { return path.Clean(sc.Path) == dir })
+}
+
+// projectOf is the path of the innermost subproject dir lies in, or "" when
+// it belongs to the root project.
+func projectOf(dir string, scopes []config.Scope) string {
+	found, depth := "", 0
+	for _, sc := range scopes {
+		p := path.Clean(sc.Path)
+		if (dir == p || strings.HasPrefix(dir, p+"/")) && len(p) > depth {
+			found, depth = sc.Path, len(p)
+		}
+	}
+	return found
+}
+
+// unreadNotes names the nested configuration files that apply to nothing:
+// `scopes: []` turns subprojects off, or the directory cannot declare one.
+func unreadNotes(r *repo.Repo, scopes []config.Scope) []string {
+	var out []string
+	for _, f := range r.Glob("**/" + config.FileName) {
+		dir := path.Dir(f)
+		if dir == "." || facts.InNotProject(dir) || hasScope(scopes, dir) {
+			continue
+		}
+		out = append(out, fmt.Sprintf("%s is not read: %s is not checked as a subproject. List it under scopes, or remove the file", f, dir))
+	}
+	return out
 }
 
 // stackNotes says which detected stacks a directory's configured list
@@ -225,6 +308,9 @@ func applyBaseline(run *Run, r *repo.Repo, eff *config.Effective) error {
 	if exists {
 		info.Used = b.Apply(run.Results)
 	}
+	if run.Project != "" {
+		return nil // the other projects' entries would count as paid off
+	}
 	run.Baseline = info
 	return nil
 }
@@ -238,18 +324,49 @@ func prepareScope(r *repo.Repo, root facts.Facts, eff *config.Effective, sc conf
 	if err != nil {
 		return nil, facts.Facts{}, sc, err
 	}
-	nested, err := config.LoadNested(r.Root, sc.Path, now(opts))
+	nested, err := eff.LoadNested(r.Root, sc.Path, now(opts))
 	if err != nil {
-		return nil, facts.Facts{}, sc, err
+		return nil, facts.Facts{}, sc, &config.InvalidError{Err: err}
 	}
-	sc = mergeNested(sc, nested)
+	if sc, err = mergeNested(sc, nested, filepath.Base(eff.Path)); err != nil {
+		return nil, facts.Facts{}, sc, &config.InvalidError{Err: err}
+	}
+	return sr, scopeFacts(sr, root, eff, sc, opts), sc, nil
+}
+
+func scopeFacts(sr *repo.Repo, root facts.Facts, eff *config.Effective, sc config.Scope, opts Options) facts.Facts {
 	ov := eff.ScopeFacts(sc)
 	ov.DetectedVisibility = opts.Visibility
 	ov.FleetTier = opts.Tier
 	f := facts.Discover(sr, ov)
 	f.Artifacts = root.Artifacts // what the repository publishes is decided at the root
 	inheritTier(&f, root)
-	return sr, f, sc, nil
+	return f
+}
+
+// Subproject is what the root configuration alone says about a directory,
+// whatever its own file says: its entry under scopes (only the path when it
+// has none) and its facts. ok is false when a nested file there would not
+// be read.
+func Subproject(r *repo.Repo, eff *config.Effective, dir string) (sc config.Scope, f facts.Facts, ok bool, err error) {
+	root := facts.Discover(r, eff.ScopeFacts(config.Scope{}))
+	sc = config.Scope{Path: dir}
+	scopes := resolveScopes(r, root, eff)
+	switch i := slices.IndexFunc(scopes, func(s config.Scope) bool { return path.Clean(s.Path) == dir }); {
+	case i >= 0:
+		sc = scopes[i]
+	case scopesOff(eff) || !facts.CanBeProject(r, dir):
+		return sc, facts.Facts{}, false, nil
+	}
+	sr, err := r.Scoped(dir)
+	if err != nil {
+		return sc, facts.Facts{}, false, err
+	}
+	return sc, scopeFacts(sr, root, eff, sc, Options{}), true, nil
+}
+
+func scopesOff(eff *config.Effective) bool {
+	return eff.File.Scopes != nil && len(*eff.File.Scopes) == 0
 }
 
 // inheritTier gives a scope whose tier nobody set the repository's when
@@ -272,40 +389,68 @@ func now(opts Options) time.Time {
 	return opts.Now
 }
 
-// mergeNested folds a scope's own .fleetlint.yaml into the scope: the nested
-// file wins for facts and rule configuration, and its exceptions are added.
-func mergeNested(sc config.Scope, n *config.Nested) config.Scope {
+// mergeNested folds a scope's own .fleetlint.yaml into the scope. The two
+// add up: a setting both make is an error, since either could be the one
+// its author expects to hold. rootFile is the root configuration's name.
+func mergeNested(sc config.Scope, n *config.Nested, rootFile string) (config.Scope, error) {
 	if n == nil {
-		return sc
+		return sc, nil
 	}
-	if n.Facts.Tier != 0 {
+	var twice []string
+	both := func(name string, root, nested bool) bool {
+		if root && nested {
+			twice = append(twice, name)
+		}
+		return nested
+	}
+	if both("facts.tier", sc.Facts.Tier != 0, n.Facts.Tier != 0) {
 		sc.Facts.Tier = n.Facts.Tier
 	}
-	if len(n.Facts.Stacks) > 0 {
+	if both("stacks", len(sc.Stacks) > 0, len(n.Facts.Stacks) > 0) {
 		sc.Stacks = n.Facts.Stacks
 	}
-	if n.Facts.TaskRunner != "" {
+	if both("taskrunner", sc.TaskRunner != "", n.Facts.TaskRunner != "") {
 		sc.TaskRunner = n.Facts.TaskRunner
 	}
-	if sc.Overrides == nil {
-		sc.Overrides = map[string]catalog.Override{}
+	// A copy: the scope's map is the configuration's, which fleet mode
+	// evaluates more than once.
+	overrides := make(map[string]catalog.Override, len(sc.Overrides)+len(n.Overrides))
+	maps.Copy(overrides, sc.Overrides)
+	for _, id := range slices.Sorted(maps.Keys(n.Overrides)) {
+		_, inRoot := sc.Overrides[id]
+		both("overrides."+id, inRoot, true)
+		overrides[id] = n.Overrides[id]
 	}
-	for id, ov := range n.Overrides {
-		sc.Overrides[id] = ov
+	sc.Overrides = overrides
+	sc.Exceptions = slices.Concat(sc.Exceptions, n.Exceptions)
+	if len(twice) > 0 {
+		return sc, fmt.Errorf("%s/%s: also set for this directory under scopes in %s: %s. Keep each in one of the two files",
+			path.Clean(sc.Path), config.FileName, rootFile, strings.Join(twice, ", "))
 	}
-	sc.Exceptions = append(sc.Exceptions, n.Exceptions...)
-	return sc
+	return sc, nil
 }
 
-// resolveScopes returns the configured scopes, or the discovered workspace
-// members when the config does not mention scopes at all.
-func resolveScopes(root facts.Facts, eff *config.Effective) []config.Scope {
-	if eff.File.Scopes != nil {
-		return *eff.File.Scopes
+// resolveScopes returns the subprojects a run checks: the configured
+// scopes, or the discovered members when the configuration does not mention
+// scopes, and every directory that declares itself with a nested file.
+// `scopes: []` turns them all off.
+func resolveScopes(r *repo.Repo, root facts.Facts, eff *config.Effective) []config.Scope {
+	if scopesOff(eff) {
+		return nil
 	}
-	out := make([]config.Scope, 0, len(root.Members))
-	for _, m := range root.Members {
-		out = append(out, config.Scope{Path: m})
+	var out []config.Scope
+	if eff.File.Scopes != nil {
+		out = slices.Clone(*eff.File.Scopes)
+	} else {
+		for _, m := range root.Members {
+			out = append(out, config.Scope{Path: m})
+		}
+	}
+	for _, f := range r.Glob("**/" + config.FileName) {
+		// The index still has a file deleted from the working tree.
+		if dir := path.Dir(f); dir != "." && !hasScope(out, dir) && r.Has(f) && facts.CanBeProject(r, dir) {
+			out = append(out, config.Scope{Path: dir})
+		}
 	}
 	return out
 }
@@ -318,7 +463,7 @@ func evaluateScope(ctx context.Context, r *repo.Repo, f facts.Facts, eff *config
 	rulesInScope := eff.Rules
 	if sc.Path != "" && len(sc.Overrides) > 0 {
 		if rulesInScope, err = eff.ScopeRules(sc.Path, sc.Overrides); err != nil {
-			return nil, err
+			return nil, &config.InvalidError{Err: err}
 		}
 	}
 	exceptions := append(append([]model.Exception{}, eff.Exceptions...), sc.Exceptions...)

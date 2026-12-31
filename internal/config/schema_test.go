@@ -42,6 +42,8 @@ var refused = map[string]bool{
 
 func refusedHere(at, name string) bool {
 	switch {
+	case at == ".scopes[].facts": // the whole repository's, see validateScopeFacts
+		return name == "visibility" || name == "artifacts" || name == "forge" || name == "container"
 	case strings.HasSuffix(at, "overrides.*"):
 		return refused[name]
 	case at == ".rules[]":

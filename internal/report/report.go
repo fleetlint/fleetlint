@@ -187,11 +187,11 @@ func (e *errWriter) line(args ...any) {
 
 func writeTable(w io.Writer, run *engine.Run, opts Options) error {
 	ew := &errWriter{w: w}
-	f := run.Facts
+	name, f := run.Reported()
 	c := model.Summarize(run.Results)
 	paint := painter(opts.Color)
 	ew.printf("%s  stacks: %s  forge: %s  visibility: %s  tier: %d (%s)  release: %s\n",
-		paint(bold, plainText(f.Name)), plainText(orNone(strings.Join(f.Stacks, ","))), f.Forge, f.Visibility, f.Tier,
+		paint(bold, plainText(name)), plainText(orNone(strings.Join(f.Stacks, ","))), f.Forge, f.Visibility, f.Tier,
 		f.TierSource(), yesNo(f.Release.Exists))
 	ew.printf("%s   %s   %s   %d excepted   %d not applicable",
 		paint(green, fmt.Sprintf("%d passed", c.Pass)), paint(yellow, fmt.Sprintf("%d warnings", c.Warnings)), paint(red, fmt.Sprintf("%d errors", c.Errors)), c.Excepted, c.NotApplicable)
@@ -332,7 +332,8 @@ func writeHierarchyBlock(w *errWriter, run *engine.Run, paint func(string, strin
 }
 
 func writeAgent(w io.Writer, run *engine.Run, opts Options) error {
-	if err := WriteActions(w, run.Facts.Name, run.Results); err != nil {
+	name, _ := run.Reported()
+	if err := WriteActions(w, name, run.Results); err != nil {
 		return err
 	}
 	if _, err := fmt.Fprintf(w, "\n%s\n\n", HierarchyIntro); err != nil {

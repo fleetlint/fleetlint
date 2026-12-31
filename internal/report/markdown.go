@@ -14,8 +14,8 @@ import (
 func writeMarkdown(w io.Writer, run *engine.Run, opts Options) error {
 	var b strings.Builder
 	c := model.Summarize(run.Results)
-	f := run.Facts
-	fmt.Fprintf(&b, "### fleetlint: %s\n\n", cellText(f.Name))
+	name, f := run.Reported()
+	fmt.Fprintf(&b, "### fleetlint: %s\n\n", cellText(name))
 	fmt.Fprintf(&b, "%d passed · %d warnings · %d errors · %d excepted · stacks: %s · tier %d\n\n",
 		c.Pass, c.Warnings, c.Errors, c.Excepted, cellText(orNone(strings.Join(f.Stacks, ", "))), f.Tier)
 	fmt.Fprintf(&b, "Checked with %s.\n\n", builtWith(opts))

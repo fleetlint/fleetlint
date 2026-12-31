@@ -33,7 +33,7 @@ The [releases](https://github.com/fleetlint/fleetlint/releases) also carry archi
 ```sh
 cd your-repo
 fleetlint                 # zero config: discovers stack, forge, tier; applies fleetlint:recommended
-fleetlint init            # writes a .fleetlint.yaml that lists the detected stacks and published artifacts
+fleetlint init            # writes a .fleetlint.yaml with the detected tier, subprojects, stacks and published artifacts
 fleetlint explain taskrunner/targets
 fleetlint                 # findings marked * are the ones `fix` can repair
 fleetlint fix             # dry run: files it would create, patterns it would add, files it would untrack
@@ -55,7 +55,7 @@ Organizations: a baseline catalog builds on the presets and adjusts them with `o
 
 ## Configuration
 
-`.fleetlint.yaml` at the repository root (`fleetlint.yaml` is also accepted). Only `version: 1` is required; everything else is optional, and an unknown key is a configuration error (exit 2). The whole policy of a repository is in this one file. Monorepos need nothing extra: workspace members from `go.work`, `pnpm-workspace.yaml`, `package.json` workspaces, Cargo `[workspace]`, `melos.yaml` and Gradle `settings.gradle` are discovered and evaluated as scopes, and so is a top-level directory with its own tracked manifest (a `frontend/` with a `package.json` next to a Go module); `scopes:` overrides the list, `scopes: []` disables it.
+`.fleetlint.yaml` at the repository root (`fleetlint.yaml` is also accepted). Only `version: 1` is required; everything else is optional, and an unknown key is a configuration error (exit 2). The presets and rules of a repository are in this one file. Monorepos need nothing extra: workspace members from `go.work`, `pnpm-workspace.yaml`, `package.json` workspaces, Cargo `[workspace]`, `melos.yaml` and Gradle `settings.gradle` are discovered and evaluated as scopes, and so is a top-level directory with its own tracked manifest (a `frontend/` with a `package.json` next to a Go module); `scopes:` overrides the list, `scopes: []` disables it. A directory with a `.fleetlint.yaml` of its own is a scope too; run inside a scope, `fleetlint` reports on that scope under the root's policy.
 
 ```yaml
 version: 1

@@ -57,6 +57,9 @@ GitHub, Gitea, Forgejo or GitLab CI the job's own server is known.`,
 }
 
 func runFixPR(cmd *cobra.Command, g *globals, code *int, rules []string, c forge.Client) error {
+	if root, sub, ok := enclosingRepo(g.path); ok {
+		return &configError{fmt.Errorf("%s is a directory of %s: --pr fixes the whole repository; run it there", sub, root)}
+	}
 	r, err := repo.Open(cmd.Context(), g.path)
 	if err != nil {
 		return &configError{err}
@@ -94,10 +97,11 @@ func runFix(cmd *cobra.Command, g *globals, code *int, rules []string, apply, al
 	if err != nil {
 		return err
 	}
-	run, err := engine.Evaluate(cmd.Context(), r, eff)
+	run, err := engine.EvaluateWith(cmd.Context(), r, eff, engine.Options{Dir: g.dir})
 	if err != nil {
 		return err
 	}
+	noteDir(g, r, run)
 	changes, manual, err := fixplan.Plan(r, run, rules)
 	if err != nil {
 		return &configError{err}

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -114,12 +116,250 @@ func TestInitWritesConfigAndRefusesOverwrite(t *testing.T) {
 		t.Fatalf("init: code=%d out=%s err=%s", code, out, errOut)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, ".fleetlint.yaml"))
-	if err != nil || !strings.Contains(string(b), "tier: 2") || !strings.Contains(string(b), "# discovered:") || !strings.Contains(string(b), "scopes:") || !strings.Contains(string(b), "  - path: .\n    stacks: [go]\n") {
+	if err != nil || !strings.Contains(string(b), "tier: 2") || !strings.Contains(string(b), "scopes:") || !strings.Contains(string(b), "  - path: .\n    stacks: [go]\n") {
 		t.Fatalf("config content: %s %v", b, err)
 	}
-	code, _, errOut = runCLI(t, dir, "init")
-	if code != cli.ExitConfig || !strings.Contains(errOut, "already exists") {
-		t.Fatalf("second init must refuse: code=%d err=%s", code, errOut)
+	// Again: the file lists everything, so nothing happens.
+	code, out, errOut = runCLI(t, dir, "init")
+	if again, _ := os.ReadFile(filepath.Join(dir, ".fleetlint.yaml")); code != cli.ExitOK || !strings.Contains(out, "left as it is") || string(again) != string(b) {
+		t.Fatalf("second init must change nothing: code=%d out=%s err=%s", code, out, errOut)
+	}
+	// Asked for something else, it refuses without --force.
+	code, _, errOut = runCLI(t, dir, "init", "--tier", "1", "--preset", "minimal")
+	if code != cli.ExitConfig || !strings.Contains(errOut, "already exists") || !strings.Contains(errOut, "facts.tier: 1 (the file says 2)") || !strings.Contains(errOut, "extends: fleetlint:minimal") {
+		t.Fatalf("init must refuse to overwrite: code=%d err=%s", code, errOut)
+	}
+	if code, _, _ = runCLI(t, dir, "init", "--tier", "1", "--force"); code != cli.ExitOK {
+		t.Fatalf("--force: code=%d", code)
+	}
+}
+
+// A subproject added after init is named, by init and by check, and nothing
+// is overwritten until --force; what the file adds by hand is no difference.
+func TestInitFindsSubprojectsAddedLater(t *testing.T) {
+	t.Parallel()
+	dir := testutil.GitFixture(t, map[string]string{"api/go.mod": "module x\n", "services/billing/go.mod": "module b\n"}).Root
+	if code, out, errOut := runCLI(t, dir, "init"); code != cli.ExitOK || !strings.Contains(out, "scopes:   # each directory is checked as a project of the stacks listed\n  - path: api\n    stacks: [go]\n  - path: services/billing\n    stacks: [go]\n") {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	file := filepath.Join(dir, ".fleetlint.yaml")
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byHand := string(b) + "exceptions:\n  - {rule: lint/configured, reason: later}\n"
+	testutil.WriteFiles(t, dir, map[string]string{".fleetlint.yaml": byHand})
+	if code, _, errOut := runCLI(t, dir, "init"); code != cli.ExitOK {
+		t.Fatalf("an exception added by hand is no difference: exit %d %s", code, errOut)
+	}
+	testutil.WriteFiles(t, dir, map[string]string{"web/package.json": "{}"})
+	testutil.Git(t, dir, "add", "web")
+	if code, _, errOut := runCLI(t, dir, "init"); code != cli.ExitConfig || !strings.Contains(errOut, "\n  - scopes: web [node]\n") {
+		t.Fatalf("exit %d %s", code, errOut)
+	}
+	if now, _ := os.ReadFile(file); string(now) != byHand {
+		t.Fatal("init without --force must not touch the file")
+	}
+	if _, _, errOut := runCLI(t, dir, "check"); !strings.Contains(errOut, "detection also finds the subprojects web, which are not checked") {
+		t.Errorf("check must note the subproject: %s", errOut)
+	}
+	if code, out, _ := runCLI(t, dir, "init", "--force"); code != cli.ExitOK || !strings.Contains(out, "  - path: web\n    stacks: [node]\n") {
+		t.Fatalf("--force: exit %d\n%s", code, out)
+	}
+	if code, _, errOut := runCLI(t, dir, "init"); code != cli.ExitOK {
+		t.Fatalf("after --force: exit %d %s", code, errOut)
+	}
+}
+
+// In a subproject init writes a nested file the root run accepts.
+func TestInitInASubproject(t *testing.T) {
+	t.Parallel()
+	dir := testutil.GitFixture(t, map[string]string{"api/go.mod": "module x\n", "notes/a.txt": "x", "testdata/a.txt": "x"}).Root
+	api := filepath.Join(dir, "api")
+	if code, _, errOut := runCLI(t, api, "init"); code != cli.ExitConfig || !strings.Contains(errOut, "run `fleetlint init` there first") {
+		t.Fatalf("without a root file: exit %d %s", code, errOut)
+	}
+	if code, _, errOut := runCLI(t, dir, "init", "--tier", "2"); code != cli.ExitOK {
+		t.Fatalf("root init: %s", errOut)
+	}
+	if code, _, errOut := runCLI(t, filepath.Join(dir, "testdata"), "init"); code != cli.ExitConfig || !strings.Contains(errOut, "would not be read") {
+		t.Fatalf("a fixture directory: exit %d %s", code, errOut)
+	}
+	if code, out, errOut := runCLI(t, filepath.Join(dir, "notes"), "init"); code != cli.ExitOK || !strings.Contains(out, "wrote notes/.fleetlint.yaml") {
+		t.Fatalf("init declares a subproject: exit %d %s", code, errOut)
+	}
+	if code, _, errOut := runCLI(t, api, "init", "--pr"); code != cli.ExitConfig || !strings.Contains(errOut, "whole repository") {
+		t.Fatalf("--pr: exit %d %s", code, errOut)
+	}
+	if code, out, errOut := runCLI(t, api, "init", "--tier", "3"); code != cli.ExitOK || !strings.Contains(out, "wrote api/.fleetlint.yaml") || strings.Contains(out, "extends") || strings.Contains(out, "stacks:") {
+		t.Fatalf("the file sets the tier, the root file has the stacks: exit %d\n%s\n%s", code, out, errOut)
+	}
+	if _, facts, errOut := runCLI(t, dir, "facts"); errOut != "" || !strings.Contains(facts, "api stacks=go") || !strings.Contains(facts, "notes stacks=") {
+		t.Fatalf("the root run must accept the nested file: %s\n%s", errOut, facts)
+	}
+	if code, out, errOut := runCLI(t, api, "init"); code != cli.ExitOK || !strings.Contains(out, "left as it is") {
+		t.Fatalf("again: exit %d %s %s", code, out, errOut)
+	}
+	if code, _, errOut := runCLI(t, api, "init", "--tier", "1"); code != cli.ExitConfig || !strings.Contains(errOut, "facts.tier: 1") {
+		t.Fatalf("another tier: exit %d %s", code, errOut)
+	}
+	// The file an earlier init wrote here broke the root run; --force replaces it.
+	testutil.WriteFiles(t, dir, map[string]string{"api/.fleetlint.yaml": "version: 1\nextends: [fleetlint:recommended]\n"})
+	if code, _, errOut := runCLI(t, api, "init"); code != cli.ExitConfig || !strings.Contains(errOut, "api/.fleetlint.yaml") {
+		t.Fatalf("a broken nested file: exit %d %s", code, errOut)
+	}
+	if code, _, errOut := runCLI(t, api, "init", "--force"); code != cli.ExitOK {
+		t.Fatalf("--force: exit %d %s", code, errOut)
+	}
+}
+
+// A mistake in a nested file is a configuration error, never dropped.
+func TestNestedConfigMistakesExitTwo(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ nested, want string }{
+		"extends":        {"extends: [fleetlint:strict]", "the rest belongs in the root file"},
+		"tier":           {"facts: {tier: 9}", "facts.tier must be 1, 2 or 3"},
+		"stack":          {"facts: {stacks: [cobol]}", `stack "cobol" is not defined`},
+		"task runner":    {"facts: {taskrunner: foo}", "taskrunner must be one of"},
+		"visibility":     {"facts: {visibility: public}", "facts.visibility holds for the whole repository"},
+		"artifacts":      {"facts: {artifacts: []}", "facts.artifacts holds for the whole repository"},
+		"forge":          {"facts: {forge: gitlab}", "facts.forge holds for the whole repository"},
+		"container":      {"facts: {container: docker}", "facts.container holds for the whole repository"},
+		"unknown rule":   {"overrides: {no/such: {severity: error}}", "no such rule"},
+		"missing reason": {"overrides: {lint/configured: {enabled: false}}", "requires a reason"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := testutil.GitFixture(t, map[string]string{"api/go.mod": "module x\n", "api/.fleetlint.yaml": "version: 1\n" + tc.nested + "\n"}).Root
+			if code, _, errOut := runCLI(t, dir, "check"); code != cli.ExitConfig || !strings.Contains(errOut, "api/.fleetlint.yaml: ") || !strings.Contains(errOut, tc.want) {
+				t.Fatalf("exit %d, want %q in %s", code, tc.want, errOut)
+			}
+		})
+	}
+	dir := testutil.GitFixture(t, map[string]string{"api/go.mod": "module x\n", "lib/.fleetlint.yaml": "nonsense", "testdata/x/.fleetlint.yaml": "nonsense", ".fleetlint.yaml": "version: 1\nscopes: []\n"}).Root
+	_, _, errOut := runCLI(t, dir, "check")
+	if !strings.Contains(errOut, "lib/.fleetlint.yaml is not read: lib is not checked as a subproject") || strings.Contains(errOut, "testdata") {
+		t.Fatalf("an unread nested file must be noted, a fixture not: %s", errOut)
+	}
+}
+
+// One setting has one place: the root's scopes entry or the nested file.
+func TestNestedConfigConflictsWithScopesEntry(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ entry, nested, want string }{
+		"tier":        {"facts: {tier: 2}", "facts: {tier: 2}", "facts.tier"},
+		"stacks":      {"stacks: [go]", "facts: {stacks: [go]}", "stacks"},
+		"task runner": {"taskrunner: make", "facts: {taskrunner: just}", "taskrunner"},
+		"override":    {"overrides: {lint/configured: {severity: error}}", "overrides: {lint/configured: {severity: error}}", "overrides.lint/configured"},
+		"apart":       {"stacks: [go]", "facts: {tier: 3}\noverrides: {lint/configured: {severity: error}}", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := testutil.GitFixture(t, map[string]string{
+				"api/go.mod": "module x\n", "api/.fleetlint.yaml": "version: 1\n" + tc.nested + "\n",
+				".fleetlint.yaml": "version: 1\nscopes:\n  - path: api/\n    " + tc.entry + "\n",
+			}).Root
+			code, _, errOut := runCLI(t, dir, "check")
+			if conflict := strings.Contains(errOut, "api/.fleetlint.yaml: also set for this directory under scopes in .fleetlint.yaml: "+tc.want+". Keep each"); conflict != (tc.want != "") || conflict != (code == cli.ExitConfig) {
+				t.Fatalf("exit %d, want conflict %q in %q", code, tc.want, errOut)
+			}
+		})
+	}
+}
+
+// Below the root, the root's policy holds and the results are the
+// subproject's part of a run at the root; elsewhere they are all of it.
+func TestCheckInADirectoryUsesTheRootConfiguration(t *testing.T) {
+	t.Parallel()
+	dir := testutil.GitFixture(t, map[string]string{
+		".fleetlint.yaml": "version: 1\nextends: [fleetlint:minimal]\nfacts: {tier: 1}\nrules:\n  - {id: acme/readme, kind: expr, severity: error, expr: 'file(\"README.md\")', message: no readme, fix: {human: h}}\n",
+		"go.mod":          "module x\n", "docs2/a.txt": "x",
+		"web/package.json": "{}", "web/src/a.js": "x", "web/.fleetlint.yaml": "version: 1\nfacts: {tier: 3}\n",
+		"api/go.mod": "module y\n",
+	}).Root
+	type result struct {
+		Scope string `json:"scope"`
+		Rule  struct {
+			ID string `json:"id"`
+		} `json:"rule"`
+		Status string `json:"status"`
+	}
+	results := func(at, scope string) []result {
+		t.Helper()
+		_, out, errOut := runCLI(t, filepath.Join(dir, at), "check", "--format", "json", "--fail-on", "never")
+		var rep struct {
+			Results []result `json:"results"`
+		}
+		if err := json.Unmarshal([]byte(out), &rep); err != nil {
+			t.Fatalf("%s: %v %s", at, err, errOut)
+		}
+		return slices.DeleteFunc(rep.Results, func(r result) bool { return scope != "*" && r.Scope != scope })
+	}
+	all, web := results(".", "*"), results(".", "web")
+	if len(web) == 0 || len(web) == len(all) {
+		t.Fatalf("fixture: %d of %d results are web's", len(web), len(all))
+	}
+	for _, at := range []string{"web", "web/src"} {
+		if got := results(at, "*"); !reflect.DeepEqual(got, web) {
+			t.Errorf("%s: %v\nwant %v", at, got, web)
+		}
+	}
+	if got := results("docs2", "*"); !reflect.DeepEqual(got, all) {
+		t.Errorf("a directory of the root project is about the whole repository: %v", got)
+	}
+	code, out, errOut := runCLI(t, filepath.Join(dir, "web"), "check")
+	if code != cli.ExitFindings || !strings.Contains(out, "web: acme/readme") || strings.Contains(out, "api: ") || !strings.Contains(errOut, "about web only") {
+		t.Errorf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	if _, out, _ = runCLI(t, filepath.Join(dir, "web"), "facts"); !strings.Contains(out, "/web ") || !strings.Contains(out, "node") || strings.Contains(out, "scope ") {
+		t.Errorf("facts are web's: %s", out)
+	}
+	if code, _, errOut = runCLI(t, filepath.Join(dir, "web"), "fix", "--apply", "--pr"); code != cli.ExitConfig || !strings.Contains(errOut, "whole repository") {
+		t.Errorf("fix --pr: exit %d %s", code, errOut)
+	}
+	if code, _, errOut = runCLI(t, filepath.Join(dir, "nope"), "check"); code != cli.ExitConfig {
+		t.Errorf("a missing directory must not fall back to the root: exit %d %s", code, errOut)
+	}
+	// The baseline is the repository's, wherever it is written from, and a
+	// run on one project does not call the others' entries paid off.
+	if code, _, errOut = runCLI(t, filepath.Join(dir, "web"), "baseline"); code != cli.ExitOK {
+		t.Fatalf("baseline: %s", errOut)
+	}
+	if code, out, _ = runCLI(t, dir, "check"); code != cli.ExitOK || !strings.Contains(out, " 0 paid off") {
+		t.Errorf("the baseline must cover every project: exit %d %s", code, out)
+	}
+	if code, out, _ = runCLI(t, filepath.Join(dir, "web"), "check"); code != cli.ExitOK || strings.Contains(out, "paid off") {
+		t.Errorf("web under the baseline: exit %d %s", code, out)
+	}
+}
+
+// A nested file makes its directory a subproject, next to a scopes list too,
+// and init lists it by path alone, so the two files never set one thing twice.
+func TestNestedFileDeclaresASubproject(t *testing.T) {
+	t.Parallel()
+	dir := testutil.GitFixture(t, map[string]string{
+		"api/go.mod": "module x\n", "tools/gen/run.sh": "x", "tools/gen/.fleetlint.yaml": "version: 1\nfacts: {tier: 3, stacks: [python]}\n",
+		".fleetlint.yaml": "version: 1\nfacts: {tier: 2}\nscopes:\n  - {path: api, stacks: [go]}\n",
+	}).Root
+	if _, facts, errOut := runCLI(t, dir, "facts"); !strings.Contains(facts, "tools/gen stacks=python") || errOut != "" {
+		t.Fatalf("%s\n%s", facts, errOut)
+	}
+	if code, out, errOut := runCLI(t, dir, "init"); code != cli.ExitOK || !strings.Contains(out, "left as it is") {
+		t.Fatalf("a declared subproject is not missing from the root file: exit %d %s", code, errOut)
+	}
+	code, out, errOut := runCLI(t, dir, "init", "--force")
+	if code != cli.ExitOK || !strings.Contains(out, "  - path: tools/gen\n\n") {
+		t.Fatalf("exit %d %s\n%s", code, out, errOut)
+	}
+	if code, _, errOut = runCLI(t, dir, "check"); code == cli.ExitConfig {
+		t.Fatalf("what init wrote must load: %s", errOut)
+	}
+	if err := os.Remove(filepath.Join(dir, "tools/gen/.fleetlint.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WriteFiles(t, dir, map[string]string{".fleetlint.yaml": "version: 1\n"})
+	if _, facts, _ := runCLI(t, dir, "facts"); strings.Contains(facts, "tools/gen") {
+		t.Fatalf("a deleted file, still in the index, declares nothing: %s", facts)
 	}
 }
 
@@ -511,8 +751,7 @@ func TestFixWritesForTheConfiguredTools(t *testing.T) {
 
 // init reports everything it will act on without being told: stacks, the
 // nested project, the task runner (and that there are two), the container.
-// The stacks and the nested project are written as scopes, so the file says
-// what is checked; the task runner and the container stay detected.
+// All of it is written as keys, so the file says what is checked.
 func TestInitPicksUpTheSetup(t *testing.T) {
 	t.Parallel()
 	dir := testutil.GitFixture(t, map[string]string{
@@ -527,18 +766,16 @@ func TestInitPicksUpTheSetup(t *testing.T) {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
 	for _, want := range []string{
-		"layout=nested", "taskrunner=just", "container=devcontainer",
-		"scopes:", "  - path: .\n    stacks: [go]\n  - path: frontend\n    stacks: [node]\n",
-		"# artifacts: none detected.",
-		"# task runners found: just, task. just is used; to choose another, set `taskrunner: <kind>` on the `path: .` entry of `scopes:`.",
+		"facts:\n  tier: 1   # 1 production or public, 2 a tool you rely on, 3 an experiment\n  container: devcontainer\nscopes:",
+		"  - path: .\n    stacks: [go]\n    taskrunner: just\n  - path: frontend\n    stacks: [node]\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("init output lacks %q:\n%s", want, out)
 		}
 	}
 	for _, line := range strings.Split(out, "\n") {
-		if !strings.HasPrefix(line, "#") && (strings.Contains(line, "taskrunner:") || strings.Contains(line, "container:") || strings.Contains(line, "artifacts:")) {
-			t.Errorf("the task runner, the container and an empty artifact list are not pinned: %q", line)
+		if strings.Contains(line, "artifacts:") || strings.Contains(line, "discovered") {
+			t.Errorf("an empty artifact list would say nothing is published, and observations are not written: %q", line)
 		}
 	}
 	_, facts, _ := runCLI(t, dir, "facts")
@@ -658,7 +895,7 @@ func TestInitListsArtifactsAndCheckNotesDrift(t *testing.T) {
 	if code != cli.ExitOK {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
-	want := "  artifacts:   # what the release publishes, as detected at init\n" +
+	want := "  artifacts:   # what the release publishes\n" +
 		"    - kind: image\n      name: ghcr.io/x/b\n      workflows: [.github/workflows/release-2.yml]\n" +
 		"    - kind: image\n      name: \"ghcr.io/x/${{ github.repository }}\"\n      workflows: [.github/workflows/release.yml]\n"
 	if !strings.Contains(out, want) {
