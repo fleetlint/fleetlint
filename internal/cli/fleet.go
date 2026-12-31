@@ -9,10 +9,12 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/fleetlint/fleetlint/internal/config"
+	"github.com/fleetlint/fleetlint/internal/engine"
 	"github.com/fleetlint/fleetlint/internal/fixplan"
 	"github.com/fleetlint/fleetlint/internal/fixpr"
 	"github.com/fleetlint/fleetlint/internal/fleet"
 	"github.com/fleetlint/fleetlint/internal/forge"
+	"github.com/fleetlint/fleetlint/internal/repo"
 )
 
 // fleetFlags are the fleet command's flags.
@@ -77,7 +79,7 @@ func runFleet(cmd *cobra.Command, g *globals, code *int, f fleetFlags, args []st
 	asked := &fleet.ForgeLookup{Client: client}
 	opts := fleet.Options{
 		Deep: g.deep, DeepClones: f.deepClones, Update: f.update, Cache: f.cache, Require: g.require, Version: Version,
-		MarkFixable: fixplan.MarkFixable, Visibility: asked.Lookup, Jobs: f.jobs,
+		MarkFixable: func(r *repo.Repo, run *engine.Run) { fixplan.MarkFixable(r, run, Version) }, Visibility: asked.Lookup, Jobs: f.jobs,
 	}
 	fixer := &fleet.Fixer{W: cmd.OutOrStdout(), Apply: f.apply, AllowDirty: f.allowDirty, Rules: f.rule, Require: g.require, Version: Version, Client: client}
 	switch {

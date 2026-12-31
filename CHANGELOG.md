@@ -29,6 +29,7 @@ Format: Keep a Changelog. Versioning: Semantic Versioning.
 ### Fixed
 
 - The check workflow `fix` writes reads the toolchain version from the file the repository has (`.nvmrc`, `.node-version`, `.tool-versions`, `package.json`, ...) and names a version when there is none. Before, it named `.nvmrc` and failed without one. For Node, Python and Elixir it installs the dependencies from the lockfile before the check.
+- The check and release workflows `fix` writes install the fleetlint release that writes them, when it is newer than the one the catalog names. Before, a workflow could install a version that does not know the stacks and keys of the configuration, and fail.
 - The hooks and the workflow `fix` writes next to a new Makefile call `make check`; in a Go repository with a package.json for tooling they called `npm run check`, which did not exist.
 - A mistake in a nested `.fleetlint.yaml` exits 2 (configuration error), not 3.
 

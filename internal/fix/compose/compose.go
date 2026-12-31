@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/fleetlint/fleetlint/internal/facts"
 	"github.com/fleetlint/fleetlint/internal/fix"
 	"github.com/fleetlint/fleetlint/internal/repo"
@@ -102,7 +104,27 @@ func (t Templates) Compose(name string, p fix.Project) (body []byte, ok bool, er
 		// Only the dev container mode has a devcontainer.json.
 		return nil, true, nil
 	}
-	return body, true, err
+	return installRunning(body, p.Version), true, err
+}
+
+var installedRe = regexp.MustCompile(`(?m)^([ \t]*FLEETLINT_VERSION: )(v\d+\.\d+\.\d+)[ \t]*$`)
+
+// installRunning makes a workflow install the running fleetlint when that is
+// a release newer than the template's. A catalog can only name a release that
+// was out before it, and that one may not know the stacks and keys of a
+// configuration written today.
+func installRunning(body []byte, version string) []byte {
+	v := "v" + strings.TrimPrefix(version, "v")
+	if !semver.IsValid(v) || semver.Prerelease(v) != "" || semver.Build(v) != "" {
+		return body // a development build is nothing to download
+	}
+	return installedRe.ReplaceAllFunc(body, func(line []byte) []byte {
+		m := installedRe.FindSubmatch(line)
+		if semver.Compare(v, string(m[2])) <= 0 {
+			return line
+		}
+		return append(append([]byte{}, m[1]...), v...)
+	})
 }
 
 // runnerCmd is how the project invokes a target.

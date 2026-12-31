@@ -197,3 +197,29 @@ func TestBrokenRecipesAreReported(t *testing.T) {
 		t.Errorf("an unknown key names the file: %v", err)
 	}
 }
+
+// The catalog a release ships names the fleetlint release before it, which
+// does not know the stacks that came with the new one.
+func TestWorkflowInstallsTheRunningRelease(t *testing.T) {
+	t.Parallel()
+	installed := regexp.MustCompile(`(?m)^          FLEETLINT_VERSION: (.*)$`)
+	version := func(name, running string) string {
+		t.Helper()
+		m := installed.FindStringSubmatch(composed(t, name, fix.Project{Stack: "go", Version: running, Read: reader(nil)}))
+		if m == nil {
+			t.Fatalf("%s installs no fleetlint", name)
+		}
+		return m[1]
+	}
+	template := version("go/check.yml", "")
+	for running, want := range map[string]string{
+		"v99.1.0": "v99.1.0", "99.1.0": "v99.1.0", // the release build has no v
+		"v0.1.0": template, "dev": template, "v99.1.1-0.20261231072155-651f3510b563": template, "v99.1.0+dirty": template,
+	} {
+		for _, name := range []string{"go/check.yml", "go/release.yml"} {
+			if got := version(name, running); got != want {
+				t.Errorf("%s written by %s installs %s, want %s", name, running, got, want)
+			}
+		}
+	}
+}
