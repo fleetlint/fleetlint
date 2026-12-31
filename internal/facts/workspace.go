@@ -49,6 +49,17 @@ func InNotProject(dir string) bool {
 	return slices.ContainsFunc(strings.Split(dir, "/"), func(seg string) bool { return stacks.NotProjects[seg] })
 }
 
+// CanBeProject reports whether a directory may declare itself a subproject:
+// not a fixture, example or build directory, not a hidden one, and not a
+// repository of its own.
+func CanBeProject(r *repo.Repo, dir string) bool {
+	return !InNotProject(dir) && !hidden(dir) && !ownRepo(r, dir)
+}
+
+func hidden(dir string) bool {
+	return slices.ContainsFunc(strings.Split(dir, "/"), func(seg string) bool { return strings.HasPrefix(seg, ".") })
+}
+
 func ownRepo(r *repo.Repo, dir string) bool {
 	_, err := os.Stat(filepath.Join(r.ScopeRoot(), filepath.FromSlash(dir), ".git"))
 	return err == nil
@@ -216,8 +227,7 @@ func nestedProjects(r *repo.Repo, manifests []string) []string {
 	for _, f := range r.TrackedInScope() {
 		dir, name := path.Split(f)
 		dir = strings.TrimSuffix(dir, "/")
-		if dir == "" || strings.Count(dir, "/") >= nestedDepth || InNotProject(dir) ||
-			slices.ContainsFunc(strings.Split(dir, "/"), func(seg string) bool { return strings.HasPrefix(seg, ".") }) {
+		if dir == "" || strings.Count(dir, "/") >= nestedDepth || InNotProject(dir) || hidden(dir) {
 			continue
 		}
 		if slices.ContainsFunc(manifests, func(m string) bool { ok, _ := path.Match(m, name); return ok }) {

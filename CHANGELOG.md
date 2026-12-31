@@ -8,11 +8,14 @@ Format: Keep a Changelog. Versioning: Semantic Versioning.
 ### Added
 
 - The catalog's `ci/check-once` and `ci/tests-once` (info): a commit is checked once per event, and no workflow repeats the check's tests beside it.
-- `fleetlint init` in a subproject's directory writes that subproject's nested `.fleetlint.yaml` (tier and stacks). Before, it wrote a root configuration there, whose `extends` made every run at the root fail.
-- `check` and `fleet` note a detected subproject the `scopes:` list leaves out, and a nested `.fleetlint.yaml` that is not read because its directory is not checked as a subproject.
+- `fleetlint init` in a subproject's directory writes that subproject's nested `.fleetlint.yaml` (tier and stacks, as far as the root file does not set them). Before, it wrote a root configuration there, whose `extends` made every run at the root fail.
+- `check` and `fleet` note a detected subproject the `scopes:` list leaves out, and a nested `.fleetlint.yaml` that is not read (`scopes: []`, or a hidden directory).
+- A nested `.fleetlint.yaml` makes its directory a subproject, whether or not detection finds it or `scopes:` lists it, so a team adds one file and leaves the root file alone. `scopes: []` still turns subprojects off, and test, example and build directories declare none. `init` lists such a directory by its path only.
 
 ### Changed
 
+- **Compatibility:** in a directory of a repository, `check`, `facts`, `fix` and the other commands use the repository's root configuration. In a subproject `check`, `facts` and `fix` are about that subproject only, with the results a run at the root has for it; in any other directory they are about the whole repository, and `baseline` always is. Before, the directory was taken for a repository of its own, without the root's policy. A directory checked with `-C <dir>` (or `path:` in the action) under a configuration of its own needs its `extends` and `rules` moved to the root file.
+- **Compatibility:** the tier, the stacks, the task runner or the override of a rule set for a directory both under `scopes:` and in its nested file is a configuration error naming the setting. Before, the nested file won in silence. Keep each in one of the two.
 - `fleetlint init` writes what it decides as keys and no longer as comments: `facts.tier` always, `facts.visibility` and `facts.container` when known, and `taskrunner` on a directory that has several. The `# discovered:` line is gone; `fleetlint facts` shows the forge, the layout and the rest.
 - `fleetlint init` can be run again: a `.fleetlint.yaml` that already lists everything detected is left as it is (exit 0). When something is missing, such as a subproject added since, init names it, changes nothing and exits 2; `--force` writes the file anew, as before.
 - Projects without a workspace file are found two directories down (`services/billing/`), not only at the top level. A repository without `scopes:` may be checked in more directories than before; `scopes:` with a list, or `[]`, settles it.

@@ -18,7 +18,8 @@ func baselineCmd(g *globals) *cobra.Command {
 		Long: `baseline writes .fleetlint-baseline.json (or the path in .fleetlint.yaml) with a
 fingerprint of every current finding. Findings in the file are reported as
 baselined instead of failing. Re-running removes entries that no longer match and
-never adds new ones, so the debt can only go down; --reset starts over.`,
+never adds new ones, so the debt can only go down; --reset starts over. The file
+covers the whole repository, also when run in a subproject.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			r, eff, err := load(cmd.Context(), g)
 			if err != nil {
@@ -28,6 +29,7 @@ never adds new ones, so the debt can only go down; --reset starts over.`,
 			if err != nil {
 				return err
 			}
+			noteDir(g, r, run)
 			path := eff.File.Baseline
 			if path == "" {
 				path = baseline.DefaultFile

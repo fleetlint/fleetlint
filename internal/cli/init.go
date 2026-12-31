@@ -104,6 +104,9 @@ type initEntry struct {
 	taskRunner string
 	// tier is set when the directory's differs from the repository's.
 	tier int
+	// own marks a directory with its own file: that one holds its settings,
+	// and the entry lists the path alone.
+	own bool
 }
 
 // initEntries is the root, then each subproject, as detected.
@@ -112,7 +115,10 @@ func initEntries(r *repo.Repo, run *engine.Run) ([]initEntry, error) {
 	for _, s := range run.Scopes {
 		dir, e := r, initEntry{path: ".", stacks: s.Facts.Stacks}
 		if s.Path != "" {
-			e.path = s.Path
+			if e.path = s.Path; r.Has(s.Path + "/" + config.FileName) {
+				out = append(out, initEntry{path: s.Path, own: true})
+				continue
+			}
 			if s.Facts.Tier != run.Facts.Tier {
 				e.tier = s.Facts.Tier
 			}
@@ -232,12 +238,12 @@ func scopesNotListed(eff *config.Effective, entries []initEntry) []string {
 			listed[path.Clean(sc.Path)] = sc
 		}
 	}
-	off := eff.File.Scopes != nil && len(*eff.File.Scopes) == 0
+	off := eff.File.Scopes != nil && len(*eff.File.Scopes) == 0 // on purpose
 	var out []string
 	for _, e := range entries {
 		sc, ok := listed[e.path]
 		if !ok {
-			if !off { // `scopes: []` turns subprojects off on purpose
+			if !off && !e.own { // its own file declares the directory
 				out = append(out, fmt.Sprintf("scopes: %s [%s]", e.path, strings.Join(e.stacks, ", ")))
 			}
 			continue
@@ -291,11 +297,11 @@ func yamlScalars(items []string) string {
 }
 
 func writeFacts(w io.Writer, run *engine.Run) error {
-	f := run.Facts
+	name, f := run.Reported()
 	rows := make([][3]string, 0, 12+len(run.Scopes))
 	rows = append(rows, [][3]string{
 		{"fact", "value", "source"},
-		{"name", f.Name, ""},
+		{"name", name, ""},
 		{"stacks", strings.Join(f.Stacks, ", "), string(f.Sources["stacks"])},
 		{"forge", f.Forge + hostSuffix(f.ForgeHost), string(f.Sources["forge"])},
 		{"visibility", string(f.Visibility), string(f.Sources["visibility"])},
@@ -314,6 +320,9 @@ func writeFacts(w io.Writer, run *engine.Run) error {
 		scopeSource = "configured"
 	}
 	for _, s := range run.Scopes[1:] {
+		if run.Project != "" {
+			break // the facts above are one subproject's
+		}
 		rows = append(rows, [3]string{"scope", s.Path + " stacks=" + strings.Join(s.Facts.Stacks, ","), scopeSource})
 	}
 	for _, r := range rows {
@@ -520,7 +529,13 @@ func tierNote(tier int, source string) string {
 // path to it from there; ok is false when dir is a repository itself or in none.
 func enclosingRepo(dir string) (root, sub string, ok bool) {
 	abs, err := filepath.Abs(dir)
+	if err == nil {
+		abs, err = filepath.EvalSymlinks(abs)
+	}
 	if err != nil {
+		return "", "", false
+	}
+	if st, err := os.Stat(abs); err != nil || !st.IsDir() {
 		return "", "", false
 	}
 	for at := abs; ; at = filepath.Dir(at) {
@@ -535,8 +550,9 @@ func enclosingRepo(dir string) (root, sub string, ok bool) {
 }
 
 // initSubproject writes the nested configuration of a subproject: its tier
-// and stacks, the facts that are its own. Presets and rules stay in the root
-// file, which has to exist and check the directory.
+// and stacks, as far as the root file does not set them. Presets and rules
+// stay in the root file, which has to exist. The file itself declares the
+// directory a subproject.
 func initSubproject(cmd *cobra.Command, g *globals, code *int, o initOptions, root, sub string) error {
 	if o.pr || o.presetSet {
 		return &configError{fmt.Errorf("%s is a directory of %s: --pr and --preset apply to the whole repository; run init there", sub, root)}
@@ -550,12 +566,15 @@ func initSubproject(cmd *cobra.Command, g *globals, code *int, o initOptions, ro
 	if !eff.Exists {
 		return &configError{fmt.Errorf("%s is a directory of %s, which has no %s yet: run `fleetlint init` there first, it finds the subprojects", sub, root, config.FileName)}
 	}
-	f, ok, err := engine.SubprojectFacts(r, eff, sub)
+	sc, f, ok, err := engine.Subproject(r, eff, sub)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return &configError{fmt.Errorf("%s is not checked as a subproject: list it under scopes in %s first", sub, eff.Path)}
+		return &configError{fmt.Errorf("a file in %s would not be read: subprojects are turned off (scopes: []), or it is a hidden, test, example or build directory. List it under scopes in %s first", sub, eff.Path)}
+	}
+	if o.tier != 0 && sc.Facts.Tier != 0 {
+		return &configError{fmt.Errorf("the tier of %s is set under scopes in %s: change it there", sub, eff.Path)}
 	}
 	name := sub + "/" + config.FileName
 	*code = ExitOK
@@ -568,7 +587,7 @@ func initSubproject(cmd *cobra.Command, g *globals, code *int, o initOptions, ro
 	if o.tier != 0 {
 		f.Tier = o.tier
 	}
-	content := renderNested(f)
+	content := renderNested(f, sc)
 	if err := os.WriteFile(filepath.Join(r.Root, filepath.FromSlash(name)), []byte(content), 0o644); err != nil { //nolint:gosec // a config file must be readable by other tools
 		return err
 	}
@@ -589,14 +608,21 @@ func keepNested(cmd *cobra.Command, name string, tier int, have *config.Nested, 
 	return err
 }
 
-func renderNested(f facts.Facts) string {
+// renderNested leaves out what the root file's entry sets: one setting has
+// one place.
+func renderNested(f facts.Facts, sc config.Scope) string {
 	var b strings.Builder
-	b.WriteString("# .fleetlint.yaml: https://fleetlint.org/configuration/#nested-configuration\nversion: 1\n")
-	fmt.Fprintf(&b, "facts:\n  tier: %d   # 1 production or public, 2 a tool you rely on, 3 an experiment\n", f.Tier)
-	if len(f.Stacks) > 0 {
+	if sc.Facts.Tier == 0 {
+		fmt.Fprintf(&b, "  tier: %d   # 1 production or public, 2 a tool you rely on, 3 an experiment\n", f.Tier)
+	}
+	if len(sc.Stacks) == 0 && len(f.Stacks) > 0 {
 		fmt.Fprintf(&b, "  stacks: [%s]\n", strings.Join(f.Stacks, ", "))
 	}
-	return b.String()
+	head := "# .fleetlint.yaml: https://fleetlint.org/configuration/#nested-configuration\nversion: 1\n"
+	if b.Len() > 0 {
+		head += "facts:\n"
+	}
+	return head + b.String()
 }
 
 // keepConfig leaves an existing configuration alone: it succeeds when the
