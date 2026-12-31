@@ -5,6 +5,8 @@ Format: Keep a Changelog. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-31
+
 ### Added
 
 - **Five stacks:** Terraform and OpenTofu, Helm, Ansible, Swift and Elixir are detected, checked and set up by `fix` like the other twelve. A repository of theirs had no stack before and may report more than it did. A configuration that names one of them needs this version or a newer one.
