@@ -243,6 +243,9 @@ func body(run *engine.Run, changes []fix.Change, version string) string {
 		}
 		b.WriteString(line + "\n")
 	}
+	for _, n := range fix.Notes(changes) {
+		b.WriteString("\n**Before merging:** " + n + "\n")
+	}
 	b.WriteString("\nRules fixed: `" + strings.Join(fixedRules(run), "`, `") + "`\n\n## Report before the fixes\n\n")
 	_ = report.Write(&b, run, report.FormatMarkdown, report.Options{Version: version, Catalog: catalog.ModuleVersion()}) // a bytes.Buffer write cannot fail
 	b.WriteString("\n---\nOpened by `fleetlint fix --apply --pr`. The next run rebuilds `" + Branch + "` from the default branch and force-pushes it, so commit your own changes on another branch.\n")

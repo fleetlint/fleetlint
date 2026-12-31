@@ -81,7 +81,7 @@ func TestUseEntries(t *testing.T) {
 		ids = append(ids, r.ID)
 	}
 	joined := strings.Join(ids, " ")
-	if !strings.HasPrefix(joined, "lint/strict lint/strict/cpp lint/strict/dotnet lint/strict/go lint/strict/java lint/strict/kotlin lint/strict/python lint/strict/ruby lint/strict/rust own/rule repo/readme-present") {
+	if !strings.HasPrefix(joined, "lint/strict lint/strict/ansible lint/strict/cpp lint/strict/dotnet lint/strict/go lint/strict/java lint/strict/kotlin lint/strict/python lint/strict/ruby lint/strict/rust own/rule repo/readme-present") {
 		t.Errorf("order and expansion: %s", joined)
 	}
 	if r := cats[0].Rules[0]; r.SelectedBy != "t@1.0.0" || !strings.HasPrefix(r.Source, "library ") {

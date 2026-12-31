@@ -67,7 +67,7 @@ Integration
 
 Repository shapes
 - Build graphs: Bazel, Nx, Turborepo (`taskrunner` knows make, just, task, npm scripts, gradle).
-- Stacks: twelve are catalog data (`stacks/` in the catalog repository): cpp, dotnet, flutter, go, hugo, java (Maven and Gradle), kotlin, node, php, python, ruby, rust, each with its check template and implementations of the per-stack capabilities. Open: further stacks (Swift and Xcode projects beyond the `apple-app` artifact, Elixir, Scala), and hygiene rules for infrastructure and interface files, which no rule covers yet: Terraform, Helm charts, Kustomize, protobuf and OpenAPI.
+- Stacks: seventeen are catalog data (`stacks/` in the catalog repository): ansible, cpp, dotnet, elixir, flutter, go, helm, hugo, java (Maven and Gradle), kotlin, node, php, python, ruby, rust, swift, terraform, each with its check template and implementations of the per-stack capabilities. Open: further stacks (Scala), and hygiene rules for infrastructure and interface files, which no rule covers yet: Kustomize, protobuf and OpenAPI.
 
 Governance of fleetlint
 - Deprecation policy, schema version in every output, conformance tests for third-party catalogs (1.0 row above).

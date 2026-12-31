@@ -23,18 +23,23 @@ import (
 func TestTemplatesSatisfyTheRules(t *testing.T) {
 	t.Parallel()
 	manifests := map[string]map[string]string{
-		"go":      {"go.mod": "module x\n\ngo 1.24.0\n", "renovate.json": "{}", ".goreleaser.yaml": "builds: [{main: .}]\nsboms: [{artifacts: archive}]\nsigns: [{cmd: cosign}]\n"},
-		"rust":    {"Cargo.toml": "[package]\nname = \"x\"\n", ".goreleaser.yaml": "builds: [{builder: rust}]\nsboms: [{artifacts: archive}]\nsigns: [{cmd: cosign}]\n"},
-		"python":  {"pyproject.toml": "[project]\nname = \"x\"\n"},
-		"node":    {"package.json": "{}"},
-		"kotlin":  {"build.gradle.kts": "plugins { kotlin(\"jvm\") }\n"},
-		"flutter": {"pubspec.yaml": "name: x\n"},
-		"hugo":    {"hugo.toml": "baseURL = 'https://example.org/'\n"},
-		"java":    {"pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>x</groupId><artifactId>x</artifactId><version>1</version></project>\n"},
-		"dotnet":  {"global.json": "{\"sdk\": {\"version\": \"9.0.100\"}}\n", "x.csproj": "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n"},
-		"cpp":     {"CMakeLists.txt": "cmake_minimum_required(VERSION 3.28)\nproject(x)\n"},
-		"ruby":    {"Gemfile": "source 'https://rubygems.org'\n"},
-		"php":     {"composer.json": "{\"name\": \"x/x\"}\n"},
+		"go":        {"go.mod": "module x\n\ngo 1.24.0\n", "renovate.json": "{}", ".goreleaser.yaml": "builds: [{main: .}]\nsboms: [{artifacts: archive}]\nsigns: [{cmd: cosign}]\n"},
+		"rust":      {"Cargo.toml": "[package]\nname = \"x\"\n", ".goreleaser.yaml": "builds: [{builder: rust}]\nsboms: [{artifacts: archive}]\nsigns: [{cmd: cosign}]\n"},
+		"python":    {"pyproject.toml": "[project]\nname = \"x\"\n"},
+		"node":      {"package.json": "{}"},
+		"kotlin":    {"build.gradle.kts": "plugins { kotlin(\"jvm\") }\n"},
+		"flutter":   {"pubspec.yaml": "name: x\n"},
+		"hugo":      {"hugo.toml": "baseURL = 'https://example.org/'\n"},
+		"java":      {"pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>x</groupId><artifactId>x</artifactId><version>1</version></project>\n"},
+		"dotnet":    {"global.json": "{\"sdk\": {\"version\": \"9.0.100\"}}\n", "x.csproj": "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n"},
+		"cpp":       {"CMakeLists.txt": "cmake_minimum_required(VERSION 3.28)\nproject(x)\n"},
+		"ruby":      {"Gemfile": "source 'https://rubygems.org'\n"},
+		"php":       {"composer.json": "{\"name\": \"x/x\"}\n"},
+		"terraform": {"main.tf": "provider \"aws\" {}\n"},
+		"helm":      {"Chart.yaml": "apiVersion: v2\nname: x\nversion: 0.1.0\n"},
+		"ansible":   {"ansible.cfg": "[defaults]\n"},
+		"swift":     {"Package.swift": "// swift-tools-version: 6.0\n"},
+		"elixir":    {"mix.exs": "defmodule X.MixProject do\nend\n", ".formatter.exs": "[]\n"},
 	}
 	rules := []string{
 		"hooks/config-present", "hooks/shared-hygiene", "hooks/secret-scan", "hooks/conventional-commits", "hooks/pre-push-check",
@@ -65,7 +70,7 @@ func TestTemplatesSatisfyTheRules(t *testing.T) {
 			if stack == "node" || stack == "python" {
 				check = append(append([]string{}, rules...), "release/trusted-publishing")
 			}
-			if stack != "hugo" {
+			if stack != "hugo" && stack != "helm" { // no formatter
 				check = append(append([]string{}, check...), "format/configured/"+stack)
 			}
 			for _, id := range check {
@@ -206,13 +211,17 @@ func TestLintFixesSatisfyTheirRules(t *testing.T) {
 		"rust":   {map[string]string{"Cargo.toml": "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"}, []string{"lint/configured/rust", "lint/strict/rust"}},
 		"node":   {map[string]string{"package.json": "{\"name\": \"x\"}\n", "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"target\": \"es2022\"\n  }\n}\n"}, []string{"lint/configured/node", "types/strict/node"}},
 		// The analyzer plugins are wired by hand; the fix writes their configuration.
-		"kotlin":  {map[string]string{"build.gradle.kts": "plugins {\n    kotlin(\"jvm\") version \"2.2.0\"\n    id(\"dev.detekt\") version \"2.0.0-alpha.6\"\n}\n"}, []string{"lint/configured/kotlin", "lint/strict/kotlin"}},
-		"flutter": {map[string]string{"pubspec.yaml": "name: x\n"}, []string{"lint/configured/flutter", "types/strict/flutter"}},
-		"java":    {map[string]string{"pom.xml": "<project><build><plugins><plugin><artifactId>maven-checkstyle-plugin</artifactId></plugin></plugins></build></project>\n"}, []string{"lint/configured/java", "lint/strict/java"}},
-		"dotnet":  {map[string]string{"global.json": "{\"sdk\": {\"version\": \"9.0.100\"}}\n"}, []string{"lint/configured/dotnet", "lint/strict/dotnet"}},
-		"cpp":     {map[string]string{"CMakeLists.txt": "project(x)\nset(CMAKE_CXX_CLANG_TIDY clang-tidy)\n"}, []string{"lint/configured/cpp", "lint/strict/cpp", "format/configured/cpp"}},
-		"ruby":    {map[string]string{"Gemfile": "source 'https://rubygems.org'\n"}, []string{"lint/configured/ruby", "lint/strict/ruby", "format/configured/ruby"}},
-		"php":     {map[string]string{"composer.json": "{\"name\": \"x/x\"}\n"}, []string{"lint/configured/php", "types/strict/php", "format/configured/php"}},
+		"kotlin":    {map[string]string{"build.gradle.kts": "plugins {\n    kotlin(\"jvm\") version \"2.2.0\"\n    id(\"dev.detekt\") version \"2.0.0-alpha.6\"\n}\n"}, []string{"lint/configured/kotlin", "lint/strict/kotlin"}},
+		"flutter":   {map[string]string{"pubspec.yaml": "name: x\n"}, []string{"lint/configured/flutter", "types/strict/flutter"}},
+		"java":      {map[string]string{"pom.xml": "<project><build><plugins><plugin><artifactId>maven-checkstyle-plugin</artifactId></plugin></plugins></build></project>\n"}, []string{"lint/configured/java", "lint/strict/java"}},
+		"dotnet":    {map[string]string{"global.json": "{\"sdk\": {\"version\": \"9.0.100\"}}\n"}, []string{"lint/configured/dotnet", "lint/strict/dotnet"}},
+		"cpp":       {map[string]string{"CMakeLists.txt": "project(x)\nset(CMAKE_CXX_CLANG_TIDY clang-tidy)\n"}, []string{"lint/configured/cpp", "lint/strict/cpp", "format/configured/cpp"}},
+		"ruby":      {map[string]string{"Gemfile": "source 'https://rubygems.org'\n"}, []string{"lint/configured/ruby", "lint/strict/ruby", "format/configured/ruby"}},
+		"php":       {map[string]string{"composer.json": "{\"name\": \"x/x\"}\n"}, []string{"lint/configured/php", "types/strict/php", "format/configured/php"}},
+		"terraform": {map[string]string{"main.tf": "provider \"aws\" {}\n"}, []string{"lint/configured/terraform"}},
+		"ansible":   {map[string]string{"ansible.cfg": "[defaults]\n"}, []string{"lint/configured/ansible", "lint/strict/ansible", "format/configured/ansible"}},
+		"swift":     {map[string]string{"Package.swift": "// swift-tools-version: 6.0\n"}, []string{"lint/configured/swift", "format/configured/swift"}},
+		"elixir":    {map[string]string{"mix.exs": "defmodule X.MixProject do\nend\n"}, []string{"lint/configured/elixir", "format/configured/elixir"}},
 	}
 	for stack, tc := range cases {
 		t.Run(stack, func(t *testing.T) {

@@ -33,6 +33,17 @@ func TestDetectWithTheCatalogStacks(t *testing.T) {
 		"hugo with go code":     {map[string]string{"hugo.toml": "x", "go.mod": "module site\n", "main.go": "package main\n"}, []string{"go", "hugo"}},
 		"toml without content":  {map[string]string{"config.toml": "baseURL = 'https://x'\n"}, []string{}},
 		"dotnet project":        {map[string]string{"src/App/App.csproj": "<Project/>"}, []string{"dotnet"}},
+		"terraform root":        {map[string]string{"main.tf": "x", "modules/vpc/main.tf": "x"}, []string{"terraform"}},
+		"terraform below":       {map[string]string{"go.mod": "module x\n", "infra/main.tf": "x"}, []string{"go"}},
+		"opentofu":              {map[string]string{"main.tofu": "x"}, []string{"terraform"}},
+		"helm chart":            {map[string]string{"Chart.yaml": "name: a\n"}, []string{"helm"}},
+		"ansible config":        {map[string]string{"ansible.cfg": "[defaults]\n"}, []string{"ansible"}},
+		"ansible playbook":      {map[string]string{"site.yml": "---\n- name: all\n  hosts: all\n"}, []string{"ansible"}},
+		"a site.yml of others":  {map[string]string{"site.yml": "title: my site\n"}, []string{}},
+		"swift package":         {map[string]string{"Package.swift": "x"}, []string{"swift"}},
+		"xcode project":         {map[string]string{"App.xcodeproj/project.pbxproj": "x"}, []string{"swift"}},
+		"flutter ios shell":     {map[string]string{"pubspec.yaml": "name: a\n", "ios/Runner.xcodeproj/project.pbxproj": "x"}, []string{"flutter"}},
+		"elixir":                {map[string]string{"mix.exs": "x"}, []string{"elixir"}},
 		"dotnet fixture only":   {map[string]string{"testdata/x/App.csproj": "<Project/>"}, []string{}},
 	}
 	for name, tc := range cases {

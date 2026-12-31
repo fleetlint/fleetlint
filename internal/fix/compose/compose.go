@@ -79,6 +79,10 @@ func (t Templates) Compose(name string, p fix.Project) (body []byte, ok bool, er
 		body, err = t.composeRunner(name, p)
 		return body, true, err
 	}
+	if name == scriptsTemplate {
+		body, err = t.composeScripts(p)
+		return body, true, err
+	}
 	stack, file, ok := composed(name)
 	if !ok {
 		return nil, false, nil
@@ -156,7 +160,7 @@ func containerNeeds(p fix.Project) string {
 // composeRunner returns the runner file for the project's kind, with the
 // container switch when targets run in a container.
 func (t Templates) composeRunner(file string, p fix.Project) ([]byte, error) {
-	plain, err := t.fragment(file)
+	plain, err := t.runnerTemplate(file, p)
 	if err != nil {
 		return nil, err
 	}
@@ -171,6 +175,22 @@ func (t Templates) composeRunner(file string, p fix.Project) ([]byte, error) {
 		return []byte(plain), nil
 	}
 	return composeMakefile(plain, p, t.devImage(p.Stack))
+}
+
+// runnerTemplate is the runner template with the commands of the project's
+// stacks filled in. A repository without code has nothing to test or build:
+// it gets the short form of templates/stackless/, when the catalog has one.
+func (t Templates) runnerTemplate(file string, p fix.Project) (string, error) {
+	if p.Read != nil && p.Stack == "" && len(p.Nested) == 0 {
+		if short, err := t.fragment("stackless/" + file); err == nil {
+			return short, nil
+		}
+	}
+	plain, err := t.fragment(file)
+	if err != nil {
+		return "", err
+	}
+	return t.fillRecipes(file, plain, p)
 }
 
 var phonyRe = regexp.MustCompile(`(?m)^\.PHONY: (.*)$`)
@@ -341,7 +361,7 @@ func (t Templates) composeCheck(stack string, p fix.Project) ([]byte, error) {
 	var b strings.Builder
 	b.WriteString(head)
 	if p.Container == "" || p.Container == facts.ContainerNone {
-		if err := t.writeToolchains(&b, stack, p.Nested); err != nil {
+		if err := t.writeToolchains(&b, stack, p); err != nil {
 			return nil, err
 		}
 	}
@@ -395,7 +415,7 @@ func (t Templates) composeRelease(stack string, p fix.Project) ([]byte, error) {
 	}
 	var b, tools strings.Builder
 	b.WriteString(head)
-	if err := t.writeToolchains(&tools, stack, p.Nested); err != nil {
+	if err := t.writeToolchains(&tools, stack, p); err != nil {
 		return nil, err
 	}
 	b.WriteString(withoutCache(tools.String()))
@@ -431,30 +451,47 @@ func withoutCache(steps string) string {
 }
 
 // writeToolchains adds the setup steps of the root stack and of every
-// nested stack that differs from it.
-func (t Templates) writeToolchains(b *strings.Builder, stack string, nested []fix.Nested) error {
-	seen := map[string]bool{stack: true}
+// nested stack that differs from it, then the install step of every project
+// whose stack has one.
+func (t Templates) writeToolchains(b *strings.Builder, stack string, p fix.Project) error {
+	projects := p.Nested
 	if stack != "" {
-		own, err := t.fragment("check/" + stack + ".yml")
-		if err != nil {
+		projects = append([]fix.Nested{{Stack: stack}}, projects...)
+	}
+	seen := map[string]bool{}
+	for _, n := range projects {
+		if !seen[n.Stack] { // one toolchain per stack; the root's wins
+			seen[n.Stack] = true
+			part, err := t.fragment("check/" + n.Stack + ".yml")
+			if err != nil {
+				return err
+			}
+			if n.Path != "" {
+				fmt.Fprintf(b, "      # toolchain for %s/\n", n.Path)
+			}
+			b.WriteString(resolveVersions(part, p, n.Path))
+		}
+		if err := t.writeInstall(b, p, n); err != nil {
 			return err
 		}
-		b.WriteString(own)
 	}
-	for _, n := range nested {
-		if seen[n.Stack] {
-			continue // one toolchain per stack; the root's wins
-		}
-		seen[n.Stack] = true
-		part, err := t.fragment("check/" + n.Stack + ".yml")
-		if err != nil {
-			return err
-		}
-		if n.Path == "" {
-			b.WriteString(part)
-			continue
-		}
-		fmt.Fprintf(b, "      # toolchain for %s/\n%s", n.Path, versionFileRe.ReplaceAllString(part, "${1}"+n.Path+"/${2}"))
+	return nil
+}
+
+// writeInstall adds the step that installs a project's dependencies from
+// its lockfile. A workspace member without a lockfile of its own is
+// installed with the root.
+func (t Templates) writeInstall(b *strings.Builder, p fix.Project, n fix.Nested) error {
+	step, err := t.fragment("check/" + n.Stack + "-install.yml")
+	if err != nil {
+		return nil //nolint:nilerr // the stack installs with its toolchain, or needs nothing
 	}
+	if n.Path != "" {
+		if n.Stack == "node" && p.Read != nil && !nodeLocked(p, n.Path) && nodeLocked(p, "") {
+			return nil
+		}
+		step = strings.Replace(step, "        run: |\n", "        working-directory: "+n.Path+"\n        run: |\n", 1)
+	}
+	b.WriteString(step)
 	return nil
 }

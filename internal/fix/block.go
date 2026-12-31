@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/fleetlint/fleetlint/internal/yamlsafe"
@@ -104,7 +107,7 @@ func planAppend(r *repo.Repo, a AppendAction, p Project, tpl Templates) (*Change
 		return nil, fmt.Errorf("%s: appending %s would not parse: %w", a.File, a.Template, err)
 	}
 	return &Change{
-		Path: a.File, Kind: "append", Diff: renderAppend(a.File, block), Old: old, New: updated,
+		Path: a.File, Kind: "append", Diff: renderAppend(a.File, block), Old: old, New: updated, Note: installNote(a.File, block),
 		apply: func() error {
 			return reapply(r, a.File, func(current string) (string, string, error) {
 				if unless.MatchString(current) {
@@ -153,6 +156,57 @@ func parses(file, text string) error {
 // commas) is reported, not rewritten; member order and number formatting
 // are kept.
 func planMerge(r *repo.Repo, a MergeAction, p Project, tpl Templates) (*Change, error) {
+	return planMergeWith(r, a, p, tpl, nil)
+}
+
+// planScripts adds the contract targets a package.json does not have as
+// npm scripts, with the devDependencies those scripts call. The script
+// `npm init` writes for test only fails, so it counts as missing.
+func planScripts(r *repo.Repo, p Project, tpl Templates) (*Change, error) {
+	return planMergeWith(r, MergeAction{File: "package.json", Template: "node/scripts.json"}, p, tpl, func(doc, want *omap) {
+		have, _ := doc.vals["scripts"].(*omap)
+		if have == nil {
+			have = &omap{}
+		}
+		if test, _ := have.vals["test"].(string); PlaceholderScript(test) {
+			have.remove("test")
+		}
+		dropUncalled(want, have)
+	})
+}
+
+// dropUncalled removes the devDependencies from want that none of the
+// scripts it adds to have calls.
+func dropUncalled(want, have *omap) {
+	add, _ := want.vals["scripts"].(*omap)
+	deps, _ := want.vals["devDependencies"].(*omap)
+	if add == nil || deps == nil {
+		return
+	}
+	called := map[string]bool{}
+	for _, name := range add.keys {
+		if cmd, _ := add.vals[name].(string); have.vals[name] == nil {
+			tool, _, _ := strings.Cut(cmd, " ")
+			called[tool] = true
+		}
+	}
+	for _, dep := range slices.Clone(deps.keys) {
+		if !called[dep] {
+			deps.remove(dep)
+		}
+	}
+	if len(deps.keys) == 0 {
+		want.remove("devDependencies")
+	}
+}
+
+// PlaceholderScript reports the test script `npm init` writes.
+func PlaceholderScript(script string) bool {
+	return strings.Contains(script, "no test specified")
+}
+
+// planMergeWith is planMerge with an edit of the document before the merge.
+func planMergeWith(r *repo.Repo, a MergeAction, p Project, tpl Templates, before func(doc, want *omap)) (*Change, error) {
 	old, ok := r.Text(a.File)
 	if !ok {
 		return nil, nil
@@ -165,15 +219,19 @@ func planMerge(r *repo.Repo, a MergeAction, p Project, tpl Templates) (*Change, 
 	if err != nil {
 		return nil, err
 	}
-	var want omap
-	if err := json.Unmarshal(body, &want); err != nil {
-		return nil, fmt.Errorf("template %s: %w", a.Template, err)
-	}
+	note := ""
 	edit := func(text string) (string, string, error) {
-		var doc omap
+		var doc, want omap
+		if err := json.Unmarshal(body, &want); err != nil {
+			return "", "", fmt.Errorf("template %s: %w", a.Template, err)
+		}
 		if err := json.Unmarshal([]byte(text), &doc); err != nil {
 			return "", "", fmt.Errorf("%s is no longer strict JSON: %w", a.File, err)
 		}
+		if before != nil {
+			before(&doc, &want)
+		}
+		note = tooOld(&doc, &want)
 		added := mergeMissing(&doc, &want, "")
 		if len(added) == 0 {
 			return "", "", nil
@@ -186,9 +244,51 @@ func planMerge(r *repo.Repo, a MergeAction, p Project, tpl Templates) (*Change, 
 		return nil, err
 	}
 	return &Change{
-		Path: a.File, Kind: "edit", Diff: fmt.Sprintf("~~~ %s (insert)\n+ %s\n", a.File, added), Old: old, New: updated,
+		Path: a.File, Kind: "edit", Diff: fmt.Sprintf("~~~ %s (insert)\n+ %s\n", a.File, added), Old: old, New: updated, Note: note + installNote(a.File, added),
 		apply: func() error { return reapply(r, a.File, edit) },
 	}, nil
+}
+
+var majorRe = regexp.MustCompile(`^[\^~>=v ]*(\d+)`)
+
+// tooOld names the devDependencies the file has in an older major version
+// than the template, whose other packages expect the newer one.
+func tooOld(doc, want *omap) string {
+	have, _ := doc.vals["devDependencies"].(*omap)
+	need, _ := want.vals["devDependencies"].(*omap)
+	if have == nil || need == nil {
+		return ""
+	}
+	var out strings.Builder
+	for _, dep := range need.keys {
+		h, _ := have.vals[dep].(string)
+		w, _ := need.vals[dep].(string)
+		hm, wm := majorRe.FindStringSubmatch(h), majorRe.FindStringSubmatch(w)
+		if hm == nil || wm == nil {
+			continue
+		}
+		hv, _ := strconv.Atoi(hm[1])
+		if wv, _ := strconv.Atoi(wm[1]); hv < wv {
+			fmt.Fprintf(&out, "raise %s from %s to %s, which the packages added with it need; ", dep, h, w)
+		}
+	}
+	return out.String()
+}
+
+// installNote reminds of the lockfile when a manifest gained dependencies:
+// an install in locked mode refuses the manifest until it is updated.
+func installNote(file, added string) string {
+	switch base := path.Base(file); {
+	case base == "package.json" && strings.Contains(added, "ependencies"):
+		return file + " has new devDependencies: run the package manager's install and commit the lockfile with it"
+	case base == "composer.json" && strings.Contains(added, "require"):
+		return file + " has new packages: run `composer update` for them and commit composer.lock with it"
+	case base == "pyproject.toml" && strings.Contains(added, "[dependency-groups]"):
+		return file + " has a new dependency group: run `uv sync` and commit uv.lock with it"
+	case base == "Gemfile":
+		return file + " has new gems: run `bundle install` and commit Gemfile.lock with it"
+	}
+	return ""
 }
 
 // marshalJSON indents like the file and leaves <, > and & as they are, so

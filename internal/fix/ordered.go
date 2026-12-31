@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // omap is a JSON object that keeps its member order, so a merge into a
@@ -127,4 +128,12 @@ func (o *omap) set(key string, v any) {
 		o.keys = append(o.keys, key)
 	}
 	o.vals[key] = v
+}
+
+// remove drops a member, if there is one.
+func (o *omap) remove(key string) {
+	if _, ok := o.vals[key]; ok {
+		delete(o.vals, key)
+		o.keys = slices.DeleteFunc(o.keys, func(k string) bool { return k == key })
+	}
 }

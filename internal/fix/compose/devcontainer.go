@@ -59,17 +59,19 @@ func (t Templates) composeDevcontainer(stack string, p fix.Project) ([]byte, err
 			continue // no stack: the base image is enough
 		}
 		d, _ := t.stack(s)
-		switch env := d.Devcontainer; {
-		case env.Feature != "":
+		env := d.Devcontainer
+		if env.Feature == "" && env.Image == "" {
+			return nil, fmt.Errorf("no dev container template for stack %q", s)
+		}
+		if env.Image != "" {
+			dc.Image = env.Image
+		}
+		if env.Feature != "" {
 			opts := map[string]any{}
 			for k, v := range env.Options {
 				opts[k] = v
 			}
 			dc.Features[env.Feature] = opts
-		case env.Image != "":
-			dc.Image = env.Image
-		default:
-			return nil, fmt.Errorf("no dev container template for stack %q", s)
 		}
 	}
 	var buf bytes.Buffer

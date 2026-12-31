@@ -5,6 +5,7 @@ package fixplan
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/fleetlint/fleetlint/internal/catalog"
@@ -118,7 +119,7 @@ func planRule(r *repo.Repo, run *engine.Run, res model.Result) ([]fix.Change, er
 			return nil, err
 		}
 	}
-	p := project(run, res.Scope)
+	p := project(scope, run, res.Scope)
 	p.Vars = map[string]string{}
 	if id := fix.DetectLicense(r); id != "" {
 		p.Vars["license"] = id
@@ -153,35 +154,68 @@ func templatesFor(run *engine.Run) fix.Templates {
 
 // project describes a scope for the templates: its stack and, for the root,
 // the nested projects that share its hook configuration and workflow.
-func project(run *engine.Run, scope string) fix.Project {
-	p := fix.Project{Stack: primaryStack(run, scope), Runner: run.Facts.TaskRunner.Kind}
+// infrastructure are the stacks that describe where code runs. Next to a
+// stack with code of its own they come second: a Go service with an
+// ansible.cfg is a Go project.
+var infrastructure = map[string]bool{"ansible": true, "helm": true, "terraform": true}
+
+func project(r *repo.Repo, run *engine.Run, scope string) fix.Project {
+	stacks := stacksOf(run, scope)
+	p := fix.Project{Runner: runner(run, stacks), Read: r.Text}
 	if scope == "" {
 		p.Container = run.Facts.Container
 	}
-	for _, s := range run.Scopes {
-		// Further stacks in the same directory share its hooks and workflow.
-		if s.Path == scope && len(s.Facts.Stacks) > 1 {
-			for _, extra := range s.Facts.Stacks[1:] {
-				p.Nested = append(p.Nested, fix.Nested{Stack: extra})
-			}
+	for i, s := range stacks {
+		if i == 0 {
+			p.Stack = s
+			continue
 		}
+		// Further stacks in the same directory share its hooks and workflow.
+		p.Nested = append(p.Nested, fix.Nested{Stack: s})
 	}
 	if scope != "" {
 		return p
 	}
 	for _, s := range run.Scopes {
 		if s.Path != "" && len(s.Facts.Stacks) > 0 {
-			p.Nested = append(p.Nested, fix.Nested{Path: s.Path, Stack: s.Facts.Stacks[0]})
+			p.Nested = append(p.Nested, fix.Nested{Path: s.Path, Stack: stacksOf(run, s.Path)[0]})
 		}
 	}
 	return p
 }
 
-func primaryStack(run *engine.Run, scope string) string {
+// runner is the task runner the generated files call. A package.json is one
+// when the root is a Node project, or when its scripts have a check already;
+// tooling scripts next to a Go module are not where its targets belong. It
+// also is one before it has any script.
+func runner(run *engine.Run, stacks []string) string {
+	have := run.Facts.TaskRunner
+	node := len(stacks) > 0 && stacks[0] == "node"
+	switch {
+	case have.Kind == repo.RunnerNone && node:
+		return repo.RunnerNPM
+	case have.Kind == repo.RunnerNPM && !node && !slices.Contains(have.Targets, "check"):
+		return repo.RunnerMake
+	}
+	return have.Kind
+}
+
+// stacksOf lists a scope's stacks, those with code first.
+func stacksOf(run *engine.Run, scope string) []string {
 	for _, s := range run.Scopes {
-		if s.Path == scope && len(s.Facts.Stacks) > 0 {
-			return s.Facts.Stacks[0]
+		if s.Path == scope {
+			out := slices.Clone(s.Facts.Stacks)
+			slices.SortStableFunc(out, func(a, b string) int {
+				switch {
+				case infrastructure[a] == infrastructure[b]:
+					return 0
+				case infrastructure[b]:
+					return -1
+				}
+				return 1
+			})
+			return out
 		}
 	}
-	return ""
+	return nil
 }

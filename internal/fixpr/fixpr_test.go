@@ -122,3 +122,32 @@ func TestOpenRefusesConfigurationErrors(t *testing.T) {
 		t.Errorf("no remote: %v", err)
 	}
 }
+
+// What a change leaves to a person stands above the report, where a
+// reviewer reads it before merging.
+func TestOpenSaysWhatIsLeftToDo(t *testing.T) {
+	t.Parallel()
+	dir, _ := published(t)
+	testutil.WriteFiles(t, dir, map[string]string{"package.json": "{\"scripts\": {\"test\": \"jest\"}}\n", "package-lock.json": "{}\n", ".fleetlint.yaml": "version: 1\nextends: [fleetlint:recommended]\nfacts: {tier: 2}\n"})
+	testutil.Git(t, dir, "rm", "-qf", "go.mod")
+	testutil.Git(t, dir, "add", "-A")
+	testutil.Git(t, dir, "commit", "-qnm", "node") // past the failing hook
+	testutil.Git(t, dir, "push", "-q", "origin", "HEAD:main")
+	var body string
+	r, err := repo.Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixpr.Open(context.Background(), r, fixpr.Options{
+		GitEnv: testutil.GitSettings(),
+		Open: func(_ context.Context, _ forge.Client, _, _, _ string, pr forge.PullRequest) (forge.Opened, error) {
+			body = pr.Body
+			return forge.Opened{}, nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(body, "**Before merging:** package.json has new devDependencies") {
+		t.Errorf("no note on the lockfile:\n%.800s", body)
+	}
+}

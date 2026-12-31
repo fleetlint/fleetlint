@@ -7,6 +7,9 @@ Format: Keep a Changelog. Versioning: Semantic Versioning.
 
 ### Added
 
+- **Five stacks:** Terraform and OpenTofu, Helm, Ansible, Swift and Elixir are detected, checked and set up by `fix` like the other twelve. A repository of theirs had no stack before and may report more than it did. A configuration that names one of them needs this version or a newer one.
+- `fleetlint fix` writes working commands for `fmt`, `lint`, `test`, `cover`, `audit` and `check-fast` into a new Makefile, justfile or Taskfile, with the tools at fixed versions, for Go, Node, Python, Rust and the five new stacks; a monorepo gets those of every subproject. The other stacks keep their TODOs. The commands are the catalog's (`templates/recipes/`).
+- `fleetlint fix` notes what is left to do by hand after a change, such as updating the lockfile when package.json gained devDependencies; the pull request of `fix --pr` says it too.
 - The catalog's `ci/check-once` and `ci/tests-once` (info): a commit is checked once per event, and no workflow repeats the check's tests beside it.
 - `fleetlint init` in a subproject's directory writes that subproject's nested `.fleetlint.yaml` (tier and stacks, as far as the root file does not set them). Before, it wrote a root configuration there, whose `extends` made every run at the root fail.
 - `check` and `fleet` note a detected subproject the `scopes:` list leaves out, and a nested `.fleetlint.yaml` that is not read (`scopes: []`, or a hidden directory).
@@ -14,6 +17,8 @@ Format: Keep a Changelog. Versioning: Semantic Versioning.
 
 ### Changed
 
+- In a Node project without a task runner file, `fleetlint fix` adds the missing scripts to package.json and keeps those that are there. Before, it wrote a Makefile of TODOs, which then counted instead of the working scripts.
+- A repository without code (documentation, configuration) needs only a `check` target, and no changelog or development environment; the task runner file `fix` writes for it is short and complete.
 - **Compatibility:** in a directory of a repository, `check`, `facts`, `fix` and the other commands use the repository's root configuration. In a subproject `check`, `facts` and `fix` are about that subproject only, with the results a run at the root has for it; in any other directory they are about the whole repository, and `baseline` always is. Before, the directory was taken for a repository of its own, without the root's policy. A directory checked with `-C <dir>` (or `path:` in the action) under a configuration of its own needs its `extends` and `rules` moved to the root file.
 - **Compatibility:** the tier, the stacks, the task runner or the override of a rule set for a directory both under `scopes:` and in its nested file is a configuration error naming the setting. Before, the nested file won in silence. Keep each in one of the two.
 - `fleetlint init` writes what it decides as keys and no longer as comments: `facts.tier` always, `facts.visibility` and `facts.container` when known, and `taskrunner` on a directory that has several. The `# discovered:` line is gone; `fleetlint facts` shows the forge, the layout and the rest.
@@ -23,6 +28,8 @@ Format: Keep a Changelog. Versioning: Semantic Versioning.
 
 ### Fixed
 
+- The check workflow `fix` writes reads the toolchain version from the file the repository has (`.nvmrc`, `.node-version`, `.tool-versions`, `package.json`, ...) and names a version when there is none. Before, it named `.nvmrc` and failed without one. For Node, Python and Elixir it installs the dependencies from the lockfile before the check.
+- The hooks and the workflow `fix` writes next to a new Makefile call `make check`; in a Go repository with a package.json for tooling they called `npm run check`, which did not exist.
 - A mistake in a nested `.fleetlint.yaml` exits 2 (configuration error), not 3.
 
 ## [0.11.1] - 2026-11-20
