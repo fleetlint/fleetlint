@@ -42,6 +42,39 @@ func workspaceMembers(r *repo.Repo, manifests []string) []string {
 	return out
 }
 
+var addSubdirectoryRe = regexp.MustCompile(`(?mi)^\s*add_subdirectory\s*\(`)
+
+// withoutBuiltByRoot leaves out the manifests that mark a part of the root's
+// build and no project of its own: the project files under a .NET solution,
+// and the CMakeLists.txt of the directories a CMake project adds.
+func withoutBuiltByRoot(r *repo.Repo, manifests []string) []string {
+	solution := atRoot(r, "*.sln") || atRoot(r, "*.slnx")
+	cmake, _ := r.Text("CMakeLists.txt")
+	adds := addSubdirectoryRe.MatchString(cmake)
+	return slices.DeleteFunc(slices.Clone(manifests), func(m string) bool {
+		return solution && (m == "*.csproj" || m == "*.fsproj") || adds && m == "CMakeLists.txt"
+	})
+}
+
+// atRoot reports whether a file directly in the directory matches the name.
+func atRoot(r *repo.Repo, name string) bool {
+	return slices.ContainsFunc(r.Glob(name), func(f string) bool { return !strings.Contains(f, "/") })
+}
+
+// ownStacks leaves out the stacks the root has only through a project that
+// is checked by itself: the .csproj in services/billing/ is that project's.
+func ownStacks(r *repo.Repo, defs []stacks.Def, found, members []string) []string {
+	return slices.DeleteFunc(found, func(id string) bool {
+		d, ok := stacks.Find(defs, id)
+		if !ok {
+			return false
+		}
+		names := stacks.Manifests([]stacks.Def{d})
+		return !slices.ContainsFunc(names, func(n string) bool { return r.Has(n) || atRoot(r, n) }) &&
+			slices.ContainsFunc(members, func(m string) bool { return hasManifest(r, m, names) })
+	})
+}
+
 // InNotProject reports a member under a test, fixture or dependency
 // directory: a workspace glob that reaches a fixture's package.json does not
 // make it a project.

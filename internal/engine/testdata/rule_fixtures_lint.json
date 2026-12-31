@@ -296,6 +296,18 @@
    "pass": {
     "build.gradle": "plugins {\n    id 'java'\n    id 'net.ltgt.errorprone' version '4.0.0'\n}\n"
    }
+  },
+  {
+   "pass": {
+    "pom.xml": "<project></project>\n",
+    "Makefile": "lint:\n\tmvn --batch-mode org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check\n",
+    "config/checkstyle/checkstyle.xml": "<module name=\"Checker\"/>\n"
+   },
+   "fail": {
+    "pom.xml": "<project></project>\n",
+    "Makefile": "lint:\n\tmvn --batch-mode org.apache.maven.plugins:maven-checkstyle-plugin:3.6.0:check\n"
+   },
+   "message": "no static analyzer"
   }
  ],
  "lint/strict/java": [

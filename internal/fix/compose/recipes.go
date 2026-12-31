@@ -25,9 +25,32 @@ type recipes struct {
 	// Needs is a file the commands work on; without it the stack keeps the
 	// placeholders (an Xcode project has no `swift build`).
 	Needs string `yaml:"needs,omitempty"`
+	// Members says when the commands at the root cover the stack's nested
+	// projects too, as a Cargo workspace's do; they then run once.
+	Members *members `yaml:"members,omitempty"`
 	// Versions are the tool versions the commands name as ${NAME}.
 	Versions []toolVersion       `yaml:"versions,omitempty"`
 	Targets  map[string][]string `yaml:"targets"`
+}
+
+// members holds when one of the root's files matches the expression.
+type members struct {
+	Files    []string `yaml:"files"`
+	Contains string   `yaml:"contains"`
+}
+
+func (m *members) hold(p fix.Project) (bool, error) {
+	if m == nil || p.Read == nil {
+		return false, nil
+	}
+	re, err := regexp.Compile(m.Contains)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(m.Files, func(f string) bool {
+		text, ok := p.Read(f)
+		return ok && re.MatchString(text)
+	}), nil
 }
 
 type toolVersion struct {
@@ -50,28 +73,48 @@ func (t Templates) recipesFor(p fix.Project) (found []projectRecipes, complete b
 		projects = append([]fix.Nested{{Stack: p.Stack}}, projects...)
 	}
 	complete = true
+	covered := map[string]bool{}
 	for _, n := range projects {
-		b, err := fs.ReadFile(t.FS, "templates/recipes/"+n.Stack+".yaml")
-		if errors.Is(err, fs.ErrNotExist) {
-			complete = false
+		if n.Path != "" && covered[n.Stack] {
 			continue
-		} else if err != nil {
+		}
+		r, ok, err := t.readRecipes(p, n)
+		if err != nil {
 			return nil, false, err
 		}
-		var r recipes
-		if err := yamlsafe.Unmarshal(b, &r, yaml.Strict()); err != nil {
-			return nil, false, fmt.Errorf("templates/recipes/%s.yaml: %w", n.Stack, err)
-		}
-		if r.Needs != "" && p.Read != nil && !p.Has(path.Join(n.Path, r.Needs)) {
+		if !ok {
 			complete = false
 			continue
 		}
-		if n.Stack == "node" {
-			r.Targets = nodeTargets(r.Targets, p, n.Path)
+		if n.Path == "" {
+			if covered[n.Stack], err = r.Members.hold(p); err != nil {
+				return nil, false, fmt.Errorf("templates/recipes/%s.yaml: members: %w", n.Stack, err)
+			}
 		}
 		found = append(found, projectRecipes{Nested: n, recipes: r})
 	}
 	return found, complete, nil
+}
+
+// readRecipes reads the recipes for one project; ok is false when its stack
+// has none, or they need a file the project lacks.
+func (t Templates) readRecipes(p fix.Project, n fix.Nested) (r recipes, ok bool, err error) {
+	b, err := fs.ReadFile(t.FS, "templates/recipes/"+n.Stack+".yaml")
+	if errors.Is(err, fs.ErrNotExist) {
+		return r, false, nil
+	} else if err != nil {
+		return r, false, err
+	}
+	if err := yamlsafe.Unmarshal(b, &r, yaml.Strict()); err != nil {
+		return r, false, fmt.Errorf("templates/recipes/%s.yaml: %w", n.Stack, err)
+	}
+	if r.Needs != "" && p.Read != nil && !p.Has(path.Join(n.Path, r.Needs)) {
+		return r, false, nil
+	}
+	if n.Stack == "node" {
+		r.Targets = nodeTargets(r.Targets, p, n.Path)
+	}
+	return r, true, nil
 }
 
 var (

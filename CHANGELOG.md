@@ -8,7 +8,7 @@ Format: Keep a Changelog. Versioning: Semantic Versioning.
 ### Added
 
 - **Five stacks:** Terraform and OpenTofu, Helm, Ansible, Swift and Elixir are detected, checked and set up by `fix` like the other twelve. A repository of theirs had no stack before and may report more than it did. A configuration that names one of them needs this version or a newer one.
-- `fleetlint fix` writes working commands for `fmt`, `lint`, `test`, `cover`, `audit` and `check-fast` into a new Makefile, justfile or Taskfile, with the tools at fixed versions, for Go, Node, Python, Rust and the five new stacks; a monorepo gets those of every subproject. The other stacks keep their TODOs. The commands are the catalog's (`templates/recipes/`).
+- `fleetlint fix` writes working commands for `fmt`, `lint`, `test`, `cover`, `audit` and `check-fast` into a new Makefile, justfile or Taskfile, with the tools at fixed versions, for every stack; a monorepo gets those of every subproject, and a workspace whose root builds its members gets them once. TODOs stay where the commands depend on the project: an Xcode project, a C/C++ build without CMake, a nested Gradle build without a wrapper, and the coverage of one with it. The commands are the catalog's (`templates/recipes/`).
 - `fleetlint fix` notes what is left to do by hand after a change, such as updating the lockfile when package.json gained devDependencies; the pull request of `fix --pr` says it too.
 - The catalog's `ci/check-once` and `ci/tests-once` (info): a commit is checked once per event, and no workflow repeats the check's tests beside it.
 - `fleetlint init` in a subproject's directory writes that subproject's nested `.fleetlint.yaml` (tier and stacks, as far as the root file does not set them). Before, it wrote a root configuration there, whose `extends` made every run at the root fail.
@@ -26,9 +26,13 @@ Format: Keep a Changelog. Versioning: Semantic Versioning.
 - Projects without a workspace file are found two directories down (`services/billing/`), not only at the top level. A repository without `scopes:` may be checked in more directories than before; `scopes:` with a list, or `[]`, settles it.
 - **Compatibility:** `facts` of a scope and of a nested file take `tier`, `stacks` and `taskrunner` only. `visibility`, `artifacts`, `forge` and `container` had no effect there and are now a configuration error, as are a tier outside 1 to 3, an unknown stack and an unknown task runner in a nested file. Move them to the root file.
 
+- Catalog 0.9.0: the five stacks, commands for the task runner targets of every stack, `ci/check-once` and `ci/tests-once`; the Java and Kotlin hooks work in builds without the Spotless, Checkstyle or detekt plugin, and `Directory.Build.props` turns NuGet lockfiles on.
+
 ### Fixed
 
 - The check workflow `fix` writes reads the toolchain version from the file the repository has (`.nvmrc`, `.node-version`, `.tool-versions`, `package.json`, ...) and names a version when there is none. Before, it named `.nvmrc` and failed without one. For Node, Python and Elixir it installs the dependencies from the lockfile before the check.
+- A .NET project under a solution and a directory a CMake project adds with `add_subdirectory` are parts of the root's build, and no longer detected as subprojects with findings of their own. List one under `scopes:` to have it checked by itself.
+- A Gradle or .NET project in a subproject's directory no longer gives its stack to the root as well, which reported its findings twice and wrote hooks for the root that could not run. A `.fleetlint.yaml` that lists the stack for the root keeps it; `init --force` writes the file anew.
 - The check and release workflows `fix` writes install the fleetlint release that writes them, when it is newer than the one the catalog names. Before, a workflow could install a version that does not know the stacks and keys of the configuration, and fail.
 - The hooks and the workflow `fix` writes next to a new Makefile call `make check`; in a Go repository with a package.json for tooling they called `npm run check`, which did not exist.
 - A mistake in a nested `.fleetlint.yaml` exits 2 (configuration error), not 3.

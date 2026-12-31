@@ -965,6 +965,13 @@ func TestFixLeavesNoErrors(t *testing.T) {
 		"ansible":            {"ansible.cfg": "[defaults]\n"},
 		"swift":              {"Package.swift": "// swift-tools-version: 6.0\n"},
 		"elixir":             {"mix.exs": "defmodule A.MixProject do\nend\n"},
+		"java":               {"pom.xml": "<project/>\n"},
+		"dotnet":             {"A.slnx": "<Solution/>\n", "src/App/App.csproj": "<Project/>\n", "src/App/packages.lock.json": "{}"},
+		"php":                {"composer.json": "{\"name\": \"a/a\"}\n", "composer.lock": "{}"},
+		"ruby":               {"Gemfile": "source 'https://rubygems.org'\n", "Gemfile.lock": "GEM\n"},
+		"flutter":            {"pubspec.yaml": "name: a\n", "pubspec.lock": "packages: {}\n"},
+		"cpp":                {"CMakeLists.txt": "project(a)\n"},
+		"hugo":               {"hugo.toml": "title = 'a'\n"},
 		"infra next to code": {"go.mod": "module x\n\ngo 1.26.0\n", "ansible.cfg": "[defaults]\n", "package.json": "{\"scripts\": {\"docs\": \"typedoc\"}}", "package-lock.json": "{}"},
 	} {
 		t.Run(name, func(t *testing.T) {

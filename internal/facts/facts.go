@@ -218,6 +218,9 @@ func Discover(r *repo.Repo, ov Overrides) Facts {
 	f.Sources["container"] = SourceDetected
 	f.Layout, f.Members = detectLayout(r, stacks.Manifests(defs))
 	f.Sources["layout"] = SourceDetected
+	if f.Layout == "nested" {
+		f.Stacks = ownStacks(r, defs, f.Stacks, f.Members)
+	}
 	f.CI = detectCI(r)
 	f.Release = detectRelease(r)
 	f.TaskRunner = detectTaskRunner(r, ov.TaskRunner)
@@ -334,7 +337,7 @@ func detectLayout(r *repo.Repo, manifests []string) (string, []string) {
 	if members := workspaceMembers(r, manifests); len(members) > 0 {
 		return "workspace", members
 	}
-	if members := nestedProjects(r, manifests); len(members) > 0 {
+	if members := nestedProjects(r, withoutBuiltByRoot(r, manifests)); len(members) > 0 {
 		return "nested", members
 	}
 	return "single", nil

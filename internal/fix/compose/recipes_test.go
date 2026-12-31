@@ -40,7 +40,7 @@ func composed(t *testing.T, name string, p fix.Project) string {
 func TestRecipesFitEveryRunner(t *testing.T) {
 	t.Parallel()
 	files, err := fs.Glob(data.Templates, "templates/recipes/*.yaml")
-	if err != nil || len(files) < 9 {
+	if err != nil || len(files) < 17 {
 		t.Fatalf("recipes: %v %v", files, err)
 	}
 	known := map[string]bool{"tools": true, "fmt": true, "lint": true, "test": true, "cover": true, "audit": true, "build": true, "dist": true, "check-fast": true}
@@ -56,6 +56,9 @@ func TestRecipesFitEveryRunner(t *testing.T) {
 			t.Fatalf("%s: %v", f, err)
 		}
 		for _, target := range []string{"fmt", "lint", "test", "cover", "audit", "check-fast"} {
+			if target == "cover" && strings.HasSuffix(f, "/kotlin.yaml") {
+				continue // depends on the coverage plugin of the Gradle build
+			}
 			if _, ok := doc.Targets[target]; !ok {
 				t.Errorf("%s: %s is missing; `check` would keep a TODO", f, target)
 			}
@@ -110,9 +113,9 @@ func TestTODOsStayWhereNothingIsKnown(t *testing.T) {
 	if !strings.Contains(xcode, "TODO: linter") || strings.Contains(xcode, "swift build") {
 		t.Errorf("an Xcode project has no swift build:\n%s", xcode)
 	}
-	mixed := composed(t, "Makefile", fix.Project{Stack: "go", Nested: []fix.Nested{{Path: "gem", Stack: "ruby"}}, Read: reader(nil)})
+	mixed := composed(t, "Makefile", fix.Project{Stack: "go", Nested: []fix.Nested{{Path: "engine", Stack: "cpp"}}, Read: reader(map[string]string{"engine/meson.build": ""})})
 	if !strings.Contains(mixed, "TODO: linter") || !strings.Contains(mixed, "\tgolangci-lint run\n") {
-		t.Errorf("Ruby is still to be filled in:\n%s", mixed)
+		t.Errorf("Meson is still to be filled in:\n%s", mixed)
 	}
 }
 
@@ -221,5 +224,36 @@ func TestWorkflowInstallsTheRunningRelease(t *testing.T) {
 				t.Errorf("%s written by %s installs %s, want %s", name, running, got, want)
 			}
 		}
+	}
+}
+
+// The root's commands build a workspace's members, so they are not repeated
+// in each; a nested project outside a workspace has its own.
+func TestRootCommandsCoverWorkspaceMembers(t *testing.T) {
+	t.Parallel()
+	for stack, tc := range map[string]struct{ file, workspace, single, cmd string }{
+		"java":   {"pom.xml", "<modules><module>core</module></modules>", "<project/>", "test"},
+		"kotlin": {"settings.gradle.kts", `include(":core")`, "", "./gradlew check"},
+		"rust":   {"Cargo.toml", "[workspace]\nmembers = [\"core\"]\n", "[package]\n", "cargo test"},
+		"elixir": {"mix.exs", `apps_path: "apps"`, "", "mix test"},
+		"cpp":    {"CMakeLists.txt", "add_subdirectory(core)", "", "ctest"},
+	} {
+		p := fix.Project{Stack: stack, Nested: []fix.Nested{{Path: "core", Stack: stack}}}
+		files := map[string]string{tc.file: tc.workspace, "gradlew": "", "core/gradlew": "", "core/" + tc.file: ""}
+		p.Read = reader(files)
+		if mk := composed(t, "Makefile", p); strings.Contains(mk, "(cd core") || !strings.Contains(mk, tc.cmd) {
+			t.Errorf("%s: the root covers its members:\n%s", stack, mk)
+		}
+		files[tc.file] = tc.single
+		if mk := composed(t, "Makefile", p); !strings.Contains(mk, "(cd core") {
+			t.Errorf("%s: a project outside the workspace has its own commands", stack)
+		}
+	}
+	bad := compose.Templates{FS: fstest.MapFS{
+		"templates/Makefile":        {Data: []byte("lint:\n\t@echo \"TODO: linter\"\n")},
+		"templates/recipes/go.yaml": {Data: []byte("members: {files: [go.mod], contains: '('}\ntargets: {lint: [x]}\n")},
+	}}
+	if _, _, err := bad.Compose("Makefile", fix.Project{Stack: "go", Read: reader(nil)}); err == nil || !strings.Contains(err.Error(), "members") {
+		t.Errorf("a broken expression is reported: %v", err)
 	}
 }

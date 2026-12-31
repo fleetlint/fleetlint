@@ -144,6 +144,42 @@ func TestNestedProjectsWithoutWorkspaceFile(t *testing.T) {
 	}
 }
 
+// A directory the root's build compiles is a part of it, not a subproject.
+func TestPartsOfTheRootsBuildAreNoSubprojects(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  []string
+	}{
+		"solution":          {map[string]string{"A.slnx": "", "src/App/App.csproj": "", "src/web/package.json": "{}"}, []string{"src/web"}},
+		"no solution":       {map[string]string{"src/App/App.csproj": ""}, []string{"src/App"}},
+		"cmake":             {map[string]string{"CMakeLists.txt": "add_subdirectory(src)\n", "src/CMakeLists.txt": "", "lib/go.mod": "module x\n"}, []string{"lib"}},
+		"cmake, one target": {map[string]string{"CMakeLists.txt": "# add_subdirectory(src)\n", "tool/CMakeLists.txt": ""}, []string{"tool"}},
+	} {
+		if f := facts.Discover(testutil.GitFixture(t, tc.files), facts.Overrides{}); !reflect.DeepEqual(f.Members, tc.want) {
+			t.Errorf("%s: members %v, want %v", name, f.Members, tc.want)
+		}
+	}
+}
+
+// A stack that lies in a subproject only is that subproject's.
+func TestRootLeavesASubprojectsStackToIt(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  []string
+	}{
+		"in the subproject":    {map[string]string{"go.mod": "module x\n", "svc/A.csproj": "", "app/build.gradle.kts": ""}, []string{"go"}},
+		"in both":              {map[string]string{"A.csproj": "", "svc/B.csproj": ""}, []string{"dotnet"}},
+		"part of the solution": {map[string]string{"A.sln": "", "src/A/A.csproj": "", "web/package.json": "{}"}, []string{"dotnet"}},
+		"gradle workspace":     {map[string]string{"settings.gradle.kts": "include(\":app\")\n", "app/build.gradle.kts": ""}, []string{"kotlin"}},
+	} {
+		if f := facts.Discover(testutil.GitFixture(t, tc.files), facts.Overrides{}); !reflect.DeepEqual(f.Stacks, tc.want) {
+			t.Errorf("%s: root stacks %v, want %v", name, f.Stacks, tc.want)
+		}
+	}
+}
+
 func TestContainerFact(t *testing.T) {
 	t.Parallel()
 	with := map[string]string{"go.mod": "module x\n", ".devcontainer/devcontainer.json": "{}"}
