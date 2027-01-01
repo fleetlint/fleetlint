@@ -15,6 +15,7 @@ import (
 
 	"github.com/fleetlint/fleetlint/internal/model"
 	"github.com/fleetlint/fleetlint/internal/repo"
+	"github.com/fleetlint/fleetlint/internal/stacks"
 )
 
 // Action is one declarative fix step from a rule's `fix.actions`.
@@ -172,6 +173,8 @@ type Project struct {
 	// task); Container is where its targets run (none, devcontainer, docker,
 	// podman).
 	Runner, Container string
+	// Stacks are the catalog's stack definitions; nil is the legacy set.
+	Stacks []stacks.Def
 	// Vars are the values for placeholders in `set` actions, e.g. license.
 	Vars map[string]string
 	// Read returns a file of the repository, so generated files can fit what

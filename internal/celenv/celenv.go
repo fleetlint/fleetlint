@@ -21,6 +21,7 @@ import (
 	"github.com/fleetlint/fleetlint/internal/facts"
 	"github.com/fleetlint/fleetlint/internal/model"
 	"github.com/fleetlint/fleetlint/internal/repo"
+	"github.com/fleetlint/fleetlint/internal/stacks"
 )
 
 // Accessor documents one function available to expressions.
@@ -83,6 +84,7 @@ type Env struct {
 	artifact facts.Artifact
 	cache    map[string]cel.Program
 	rootCI   *rootCI
+	source   map[string]bool // extensions of source files
 }
 
 // rootCI holds the repository's CI files as seen from a member scope,
@@ -113,8 +115,9 @@ var checker = sync.OnceValues(func() (*Env, error) { return New(context.Backgrou
 
 // New builds the environment for a repository scope; evaluations stop when
 // ctx is done.
-func New(ctx context.Context, r *repo.Repo, f facts.Facts) (*Env, error) {
-	e := &Env{ctx: ctx, repo: r, facts: f, cache: map[string]cel.Program{}, rootCI: &rootCI{}}
+// defs are the catalog's stacks, for what counts as source code; none is the legacy set.
+func New(ctx context.Context, r *repo.Repo, f facts.Facts, defs ...stacks.Def) (*Env, error) {
+	e := &Env{ctx: ctx, repo: r, facts: f, cache: map[string]cel.Program{}, rootCI: &rootCI{}, source: stacks.SourceExts(defs)}
 	vars := []cel.EnvOption{
 		cel.Variable("repo", cel.MapType(cel.StringType, cel.DynType)),
 		cel.Variable("release", cel.MapType(cel.StringType, cel.DynType)),

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -17,6 +16,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/fleetlint/fleetlint/internal/repo"
+	"github.com/fleetlint/fleetlint/internal/stacks"
 )
 
 // AppendAction adds a template's text to the end of an existing TOML or
@@ -107,7 +107,7 @@ func planAppend(r *repo.Repo, a AppendAction, p Project, tpl Templates) (*Change
 		return nil, fmt.Errorf("%s: appending %s would not parse: %w", a.File, a.Template, err)
 	}
 	return &Change{
-		Path: a.File, Kind: "append", Diff: renderAppend(a.File, block), Old: old, New: updated, Note: installNote(a.File, block),
+		Path: a.File, Kind: "append", Diff: renderAppend(a.File, block), Old: old, New: updated, Note: stacks.NoteFor(p.Stacks, a.File, block),
 		apply: func() error {
 			return reapply(r, a.File, func(current string) (string, string, error) {
 				if unless.MatchString(current) {
@@ -244,7 +244,7 @@ func planMergeWith(r *repo.Repo, a MergeAction, p Project, tpl Templates, before
 		return nil, err
 	}
 	return &Change{
-		Path: a.File, Kind: "edit", Diff: fmt.Sprintf("~~~ %s (insert)\n+ %s\n", a.File, added), Old: old, New: updated, Note: note + installNote(a.File, added),
+		Path: a.File, Kind: "edit", Diff: fmt.Sprintf("~~~ %s (insert)\n+ %s\n", a.File, added), Old: old, New: updated, Note: note + stacks.NoteFor(p.Stacks, a.File, added),
 		apply: func() error { return reapply(r, a.File, edit) },
 	}, nil
 }
@@ -273,22 +273,6 @@ func tooOld(doc, want *omap) string {
 		}
 	}
 	return out.String()
-}
-
-// installNote reminds of the lockfile when a manifest gained dependencies:
-// an install in locked mode refuses the manifest until it is updated.
-func installNote(file, added string) string {
-	switch base := path.Base(file); {
-	case base == "package.json" && strings.Contains(added, "ependencies"):
-		return file + " has new devDependencies: run the package manager's install and commit the lockfile with it"
-	case base == "composer.json" && strings.Contains(added, "require"):
-		return file + " has new packages: run `composer update` for them and commit composer.lock with it"
-	case base == "pyproject.toml" && strings.Contains(added, "[dependency-groups]"):
-		return file + " has a new dependency group: run `uv sync` and commit uv.lock with it"
-	case base == "Gemfile":
-		return file + " has new gems: run `bundle install` and commit Gemfile.lock with it"
-	}
-	return ""
 }
 
 // marshalJSON indents like the file and leaves <, > and & as they are, so

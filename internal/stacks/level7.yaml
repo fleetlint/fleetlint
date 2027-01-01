@@ -1,0 +1,33 @@
+# What fleetlint had built in about stacks before engine level 8 let the
+# catalog say it. Completes the stacks of older catalogs and of legacy.yaml.
+# Frozen: new knowledge goes into the catalog.
+- id: ansible
+  infrastructure: true
+- id: cpp
+  detect:
+    - {file: CMakeLists.txt, unless_root: [{file: CMakeLists.txt, contains: '(?mi)^\s*add_subdirectory\s*\('}]}
+- id: dotnet
+  detect:
+    - {glob: "*.csproj", unless_root: [{glob: "*.sln"}, {glob: "*.slnx"}]}
+    - {glob: "*.fsproj", unless_root: [{glob: "*.sln"}, {glob: "*.slnx"}]}
+- id: go
+  release: goreleaser
+  post_update_options: [gomodTidy]
+- id: helm
+  infrastructure: true
+- id: node
+  lockfile_notes:
+    - {file: package.json, contains: ependencies, note: "has new devDependencies: run the package manager's install and commit the lockfile with it"}
+- id: php
+  lockfile_notes:
+    - {file: composer.json, contains: require, note: "has new packages: run `composer update` for them and commit composer.lock with it"}
+- id: python
+  lockfile_notes:
+    - {file: pyproject.toml, contains: '\[dependency-groups\]', note: "has a new dependency group: run `uv sync` and commit uv.lock with it"}
+- id: ruby
+  lockfile_notes:
+    - {file: Gemfile, note: "has new gems: run `bundle install` and commit Gemfile.lock with it"}
+- id: rust
+  release: goreleaser
+- id: terraform
+  infrastructure: true

@@ -3,6 +3,7 @@ package compose
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 
 	"github.com/fleetlint/fleetlint/internal/fix"
 )
@@ -33,18 +34,24 @@ func (t Templates) composeRenovate(stack string, p fix.Project) ([]byte, error) 
 		// A release that is pulled within days never reaches the repository.
 		MinimumReleaseAge: "3 days",
 	}
-	stacks := map[string]bool{stack: true}
+	ids := make([]string, 0, 1+len(p.Nested))
+	ids = append(ids, stack)
 	for _, n := range p.Nested {
-		stacks[n.Stack] = true
+		ids = append(ids, n.Stack)
 	}
-	if stacks["go"] {
-		cfg.PostUpdateOptions = []string{"gomodTidy"}
-	}
-	for s := range stacks {
+	for _, id := range ids {
+		d, ok := t.stack(id)
+		if !ok {
+			continue
+		}
+		for _, o := range d.PostUpdateOptions {
+			if !slices.Contains(cfg.PostUpdateOptions, o) {
+				cfg.PostUpdateOptions = append(cfg.PostUpdateOptions, o)
+			}
+		}
 		// A package manager whose lockfile Renovate can refresh; Go's go.sum is not one.
-		if d, ok := t.stack(s); ok && d.LockfileMaintenance {
+		if d.LockfileMaintenance {
 			cfg.LockFileMaintenance = map[string]any{"enabled": true, "schedule": []string{"before 6am on monday"}}
-			break
 		}
 	}
 	var buf bytes.Buffer

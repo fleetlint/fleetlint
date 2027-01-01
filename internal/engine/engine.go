@@ -152,7 +152,7 @@ func detectArtifacts(ctx context.Context, r *repo.Repo, root *facts.Facts, eff *
 	if len(eff.Artifacts) == 0 && pinned == nil {
 		return nil, nil
 	}
-	env, err := celenv.New(ctx, r, *root)
+	env, err := celenv.New(ctx, r, *root, eff.Stacks...)
 	if err != nil {
 		return nil, err
 	}
@@ -456,7 +456,7 @@ func resolveScopes(r *repo.Repo, root facts.Facts, eff *config.Effective) []conf
 }
 
 func evaluateScope(ctx context.Context, r *repo.Repo, f facts.Facts, eff *config.Effective, sc config.Scope, hostsMembers bool, opts Options) ([]model.Result, error) {
-	env, err := celenv.New(ctx, r, f)
+	env, err := celenv.New(ctx, r, f, eff.Stacks...)
 	if err != nil {
 		return nil, err
 	}

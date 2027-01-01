@@ -413,10 +413,6 @@ func (t Templates) writeFragments(b *strings.Builder, p fix.Project, names ...st
 	return nil
 }
 
-// goreleaserStacks release through GoReleaser; the others build with the
-// task runner's dist target and sign, attest and publish step by step.
-var goreleaserStacks = map[string]bool{"go": true, "rust": true}
-
 // composeRelease assembles the tag-triggered release workflow: the
 // toolchains of the check workflow, the same tools and check, then the
 // stack's publisher. Releases build on the runner itself: with docker or
@@ -446,11 +442,11 @@ func (t Templates) composeRelease(stack string, p fix.Project) ([]byte, error) {
 			return nil, err
 		}
 	}
-	publisher := "release/dist.yml"
-	if goreleaserStacks[stack] {
-		publisher = "release/goreleaser.yml"
+	publisher := stacks.DefaultRelease
+	if d, ok := t.stack(stack); ok && d.Release != "" {
+		publisher = d.Release
 	}
-	parts := []string{"check/tools.yml", "release/verify.yml", publisher}
+	parts := []string{"check/tools.yml", "release/verify.yml", "release/" + publisher + ".yml"}
 	if _, err := fs.Stat(t.FS, "templates/release/publish-"+stack+".yml"); err == nil {
 		parts = append(parts, "release/publish-"+stack+".yml")
 	}
