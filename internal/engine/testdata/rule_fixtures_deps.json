@@ -118,6 +118,16 @@
   },
   {
    "fail": {
+    "Makefile": "audit:\n\tgo run github.com/google/go-licenses/v2@v2.0.1 report ./...\n",
+    "go.mod": "module x\n"
+   },
+   "pass": {
+    "Makefile": "GO_LICENSES := go run github.com/google/go-licenses/v2@v2.0.1\n\naudit:\n\t$(GO_LICENSES) check ./... --allowed_licenses=MIT\n",
+    "go.mod": "module x\n"
+   }
+  },
+  {
+   "fail": {
     "Makefile": "audit:\n\tgo install github.com/google/go-licenses@v1.6.0\n",
     "go.mod": "module x\n"
    },

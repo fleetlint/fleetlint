@@ -369,6 +369,17 @@
   ],
   "slop/todo-without-issue": [
     {
+      "fail": {
+        "mix.exs": "x\n",
+        "lib/a.ex": "# TODO: rename\n"
+      }
+    },
+    {
+      "fail": {
+        "main.tf": "# TODO: rename\n"
+      }
+    },
+    {
       "pass": {
         "go.mod": "module x\n",
         "a.go": "package a\n// TODO https://github.com/o/r/issues/12 drop after the migration\n",

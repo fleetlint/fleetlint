@@ -115,7 +115,11 @@
     ".gitlab-ci.yml": "include:\n  - component: gitlab.com/components/sast/sast@1.2.0\n",
     "go.mod": "module x\n"
    },
-   "message": "component"
+   "message": "component",
+   "pass": {
+    ".gitlab-ci.yml": "include:\n  - component: $CI_SERVER_FQDN/$CI_PROJECT_PATH/x@$CI_COMMIT_SHA\n  - component: $CI_SERVER_FQDN/$CI_PROJECT_PATH/y@${CI_COMMIT_SHA}\n",
+    "go.mod": "module x\n"
+   }
   },
   {
    "fail": {
