@@ -98,13 +98,14 @@ func TestEngineLevel(t *testing.T) {
 	if _, err := catalog.Parse(body(", engine: 99")); err == nil || !strings.Contains(err.Error(), "upgrade fleetlint") {
 		t.Errorf("a catalog from the future must say what to do: %v", err)
 	}
-	// Every built-in preset states its level, so a mismatch is caught for them too.
+	// Every built-in preset states its level, so a mismatch is caught for them
+	// too. The catalog follows a new level one release later.
 	for _, name := range catalog.Presets() {
 		cats, err := catalog.Loader{}.Load("fleetlint:" + name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := cats[len(cats)-1].Metadata.Engine; got != catalog.EngineLevel {
+		if got := cats[len(cats)-1].Metadata.Engine; got != catalog.EngineLevel && got != catalog.EngineLevel-1 {
 			t.Errorf("preset %s states engine level %d, this binary is %d", name, got, catalog.EngineLevel)
 		}
 	}

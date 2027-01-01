@@ -70,6 +70,28 @@ func TestLegacyDetectionIsUnchanged(t *testing.T) {
 	}
 }
 
+// A catalog that uses the keys of engine level 8 is taken at its word: a
+// marker without unless_root has none.
+func TestUnlessRootIsOnlyAddedToOlderCatalogs(t *testing.T) {
+	t.Parallel()
+	load := func(extra string) stacks.Marker {
+		defs, err := stacks.Load(fstest.MapFS{
+			"stacks/cpp.yaml": {Data: []byte("id: cpp\ntitle: C\ndetect: [{file: CMakeLists.txt}]\n")},
+			"stacks/x.yaml":   {Data: []byte("id: x\ntitle: X\ndetect: [{file: x" + extra + "}]\n")},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return defs[0].Detect[0]
+	}
+	if m := load(""); len(m.UnlessRoot) != 1 {
+		t.Errorf("an older catalog: unless_root %v, want the built-in one", m.UnlessRoot)
+	}
+	if m := load(", not_in: [a]"); len(m.UnlessRoot) != 0 {
+		t.Errorf("a level 8 catalog: unless_root %v, want none", m.UnlessRoot)
+	}
+}
+
 func TestLoadRefusesBrokenDefinitions(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{
@@ -77,6 +99,11 @@ func TestLoadRefusesBrokenDefinitions(t *testing.T) {
 		"needs a marker":         "id: x\ntitle: X\ndetect: []\n",
 		"file or glob, not both": "id: x\ntitle: X\ndetect: [{file: a, glob: b}]\n",
 		"bad regex":              "id: x\ntitle: X\ndetect: [{file: a, contains: \"(\"}]\n",
+		"bad not_in":             "id: x\ntitle: X\ndetect: [{file: a, not_in: [\"[\"]}]\n",
+		"empty not_in":           "id: x\ntitle: X\ndetect: [{file: a, not_in: [\"\"]}]\n",
+		"unless_root, no file":   "id: x\ntitle: X\ndetect: [{file: a, unless_root: [{contains: b}]}]\n",
+		"unless_root, a path":    "id: x\ntitle: X\ndetect: [{file: a, unless_root: [{file: b/c}]}]\n",
+		"unless_root, bad regex": "id: x\ntitle: X\ndetect: [{file: a, unless_root: [{file: b, contains: \"(\"}]}]\n",
 		"unknown key":            "id: x\ntitle: X\ndetect: [{file: a}]\nlanguage: x\n",
 	}
 	for name, body := range cases {

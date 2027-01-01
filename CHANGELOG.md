@@ -5,6 +5,12 @@ Format: Keep a Changelog. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
+Engine level 8: a catalog whose stacks use `not_in` or `unless_root` needs this version. Catalogs for levels 1 to 7 still run.
+
+### Added
+
+- A stack's markers say when a file marks no project of its own: `not_in` names directories where it does not count (`config/*` for a `hugo.toml`, the environments of one site), and `unless_root` the files at the root whose build covers it (a .NET solution, a `CMakeLists.txt` with `add_subdirectory`). The .NET and CMake cases were built into fleetlint and stay so for older catalogs.
+
 ## [0.12.0] - 2026-12-31
 
 ### Added

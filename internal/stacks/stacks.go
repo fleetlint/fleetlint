@@ -52,6 +52,11 @@ type Devcontainer struct {
 // expressions the file's text must or must not match; With lists paths that
 // must exist as well. A marker with UnlessStack does not count when one of
 // those stacks is present; stacks are decided in that order.
+//
+// A marker in a directory below makes that directory a project of its own.
+// NotIn and UnlessRoot are the exceptions: a file in a directory NotIn
+// matches does not count, and with one of the UnlessRoot files at the root
+// the directory is a part of the root's build.
 type Marker struct {
 	File        string    `yaml:"file,omitempty" json:"file,omitempty"`
 	Glob        string    `yaml:"glob,omitempty" json:"glob,omitempty"`
@@ -59,8 +64,20 @@ type Marker struct {
 	Lacks       string    `yaml:"lacks,omitempty" json:"lacks,omitempty"`
 	With        []string  `yaml:"with,omitempty" json:"with,omitempty"`
 	UnlessStack StackRefs `yaml:"unless_stack,omitempty" json:"unless_stack,omitempty"`
+	NotIn       []string  `yaml:"not_in,omitempty" json:"not_in,omitempty"`
+	UnlessRoot  []Root    `yaml:"unless_root,omitempty" json:"unless_root,omitempty"`
 
 	contains, lacks *regexp.Regexp
+}
+
+// Root is a file directly in the root directory: its name or a glob for it,
+// and a regular expression its text must match, if any.
+type Root struct {
+	File     string `yaml:"file,omitempty" json:"file,omitempty"`
+	Glob     string `yaml:"glob,omitempty" json:"glob,omitempty"`
+	Contains string `yaml:"contains,omitempty" json:"contains,omitempty"`
+
+	contains *regexp.Regexp
 }
 
 // StackRefs is one stack id or a list of them.
@@ -139,7 +156,30 @@ func Load(fsys fs.FS) ([]Def, error) {
 		defs = append(defs, d)
 	}
 	sort.Slice(defs, func(i, j int) bool { return defs[i].ID < defs[j].ID })
+	addUnlessRoot(defs)
 	return defs, checkRefs(defs)
+}
+
+// addUnlessRoot gives the markers of a catalog written before engine level
+// 8, which could not say it, the unless_root of the legacy set: what a .NET
+// solution or a CMake project at the root builds was no project then either.
+func addUnlessRoot(defs []Def) {
+	for _, d := range defs {
+		if slices.ContainsFunc(d.Detect, func(m Marker) bool { return len(m.NotIn)+len(m.UnlessRoot) > 0 }) {
+			return
+		}
+	}
+	for _, d := range defs {
+		old, _ := Find(legacy(), d.ID)
+		for i := range d.Detect {
+			m := &d.Detect[i]
+			for _, o := range old.Detect {
+				if o.File == m.File && o.Glob == m.Glob {
+					m.UnlessRoot = o.UnlessRoot
+				}
+			}
+		}
+	}
 }
 
 func loadDef(fsys fs.FS, name string) (Def, error) {
@@ -183,19 +223,48 @@ func (d *Def) validate() error {
 		return fmt.Errorf("stack %s: title and at least one detect marker are required", d.ID)
 	}
 	for i := range d.Detect {
-		m := &d.Detect[i]
-		if (m.File == "") == (m.Glob == "") {
-			return fmt.Errorf("stack %s: detect[%d] needs exactly one of file and glob", d.ID, i)
+		if err := d.Detect[i].validate(); err != nil {
+			return fmt.Errorf("stack %s: detect[%d]: %w", d.ID, i, err)
 		}
-		if m.Glob != "" && !repo.ValidGlob(m.Glob) {
-			return fmt.Errorf("stack %s: detect[%d]: glob %q is not valid", d.ID, i, m.Glob)
+	}
+	return nil
+}
+
+func (m *Marker) validate() error {
+	if (m.File == "") == (m.Glob == "") {
+		return errors.New("needs exactly one of file and glob")
+	}
+	if m.Glob != "" && !repo.ValidGlob(m.Glob) {
+		return fmt.Errorf("glob %q is not valid", m.Glob)
+	}
+	var err error
+	if m.contains, err = compileOptional(m.Contains); err != nil {
+		return err
+	}
+	if m.lacks, err = compileOptional(m.Lacks); err != nil {
+		return err
+	}
+	return m.validateProject()
+}
+
+// validateProject checks what decides whether the marker makes a project.
+func (m *Marker) validateProject() error {
+	for _, g := range m.NotIn {
+		if g == "" || !repo.ValidGlob(g) {
+			return fmt.Errorf("not_in: glob %q is not valid", g)
+		}
+	}
+	for i := range m.UnlessRoot {
+		u := &m.UnlessRoot[i]
+		if (u.File == "") == (u.Glob == "") {
+			return fmt.Errorf("unless_root[%d] needs exactly one of file and glob", i)
+		}
+		if name := u.File + u.Glob; strings.Contains(name, "/") || !repo.ValidGlob(name) {
+			return fmt.Errorf("unless_root[%d]: %q is not the name of a file in the root directory", i, name)
 		}
 		var err error
-		if m.contains, err = compileOptional(m.Contains); err != nil {
-			return fmt.Errorf("stack %s: detect[%d]: %w", d.ID, i, err)
-		}
-		if m.lacks, err = compileOptional(m.Lacks); err != nil {
-			return fmt.Errorf("stack %s: detect[%d]: %w", d.ID, i, err)
+		if u.contains, err = compileOptional(u.Contains); err != nil {
+			return fmt.Errorf("unless_root[%d]: %w", i, err)
 		}
 	}
 	return nil
@@ -284,25 +353,67 @@ func (d Def) present(r *repo.Repo, found map[string]bool) bool {
 	})
 }
 
-// Manifests are the names that mark a directory as a project, for
+// ProjectMarkers are the markers that make a directory a project, for
 // workspace member discovery: every file marker and every glob marker,
 // which may hold wildcards (`*.csproj`). A marker that needs another file
 // (`with`) is a hint, not a manifest: Go sources next to go.mod.
-func Manifests(defs []Def) []string {
-	var out []string
+func ProjectMarkers(defs []Def) []Marker {
+	var out []Marker
 	for _, d := range defs {
 		for _, m := range d.Detect {
-			if len(m.With) > 0 {
-				continue
-			}
-			name := m.File + m.Glob
-			if !slices.Contains(out, name) {
-				out = append(out, name)
+			if len(m.With) == 0 {
+				out = append(out, m)
 			}
 		}
 	}
-	sort.Strings(out)
 	return out
+}
+
+// Marks reports whether a file of that name makes the directory a project.
+func (m Marker) Marks(dir, name string) bool {
+	ok, _ := path.Match(m.File+m.Glob, name)
+	return ok && !m.excludes(dir)
+}
+
+// MarksDir reports whether the directory holds the marker's file.
+func (m Marker) MarksDir(r *repo.Repo, dir string) bool {
+	if m.excludes(dir) {
+		return false
+	}
+	if m.File != "" {
+		return r.Has(dir + "/" + m.File)
+	}
+	return len(r.Glob(dir+"/"+m.Glob)) > 0
+}
+
+// AtRoot reports whether the root directory itself holds the marker's file.
+func (m Marker) AtRoot(r *repo.Repo) bool {
+	if m.File != "" {
+		return r.Has(m.File)
+	}
+	return atRoot(r, m.Glob, nil)
+}
+
+// BuiltByRoot reports whether the root has one of the unless_root files: the
+// project files under a .NET solution are parts of its build.
+func (m Marker) BuiltByRoot(r *repo.Repo) bool {
+	return slices.ContainsFunc(m.UnlessRoot, func(u Root) bool { return atRoot(r, u.File+u.Glob, u.contains) })
+}
+
+func (m Marker) excludes(dir string) bool {
+	return slices.ContainsFunc(m.NotIn, func(g string) bool { return repo.MatchGlob(g, dir) })
+}
+
+// atRoot reports whether a file directly in the root directory matches the
+// name and, if there is an expression, has a text that matches it.
+func atRoot(r *repo.Repo, name string, contains *regexp.Regexp) bool {
+	return slices.ContainsFunc(r.Glob(name), func(f string) bool {
+		if strings.Contains(f, "/") || contains == nil {
+			return !strings.Contains(f, "/")
+		}
+		text, ok := r.Text(f)
+		return ok && contains.MatchString(text)
+	})
 }
 
 func (m Marker) matches(r *repo.Repo) bool {
@@ -315,7 +426,7 @@ func (m Marker) matches(r *repo.Repo) bool {
 		return r.Has(m.File) && m.content(r, m.File)
 	}
 	for _, f := range r.Glob(m.Glob) {
-		if projectFile(f) && m.content(r, f) {
+		if projectFile(f) && !m.excludes(path.Dir(f)) && m.content(r, f) {
 			return true
 		}
 	}
