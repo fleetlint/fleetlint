@@ -3,6 +3,7 @@ package facts_test
 import (
 	"reflect"
 	"testing"
+	"testing/fstest"
 
 	data "github.com/fleetlint/catalog"
 
@@ -144,9 +145,49 @@ func TestNestedProjectsWithoutWorkspaceFile(t *testing.T) {
 	}
 }
 
-// A directory the root's build compiles is a part of it, not a subproject.
+// A marker's not_in names directories where its file marks no project: the
+// environments of a Hugo site's configuration. Everything else is found.
+func TestNotInLeavesDirectoriesOut(t *testing.T) {
+	t.Parallel()
+	defs, err := stacks.Load(fstest.MapFS{
+		"stacks/hugo.yaml": {Data: []byte("id: hugo\ntitle: Hugo\ndetect: [{file: hugo.toml, not_in: [\"config/*\"]}, {file: config/_default/hugo.toml}]\n")},
+		"stacks/node.yaml": {Data: []byte("id: node\ntitle: Node\ndetect: [{file: package.json}]\n")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  []string
+	}{
+		"one site":  {map[string]string{"config/_default/hugo.toml": "", "config/production/hugo.toml": ""}, nil},
+		"sites":     {map[string]string{"hugo.toml": "", "config/production/hugo.toml": "", "site/hugo.toml": "", "sites/blog/hugo.toml": ""}, []string{"site", "sites/blog"}},
+		"others":    {map[string]string{"hugo.toml": "", "config/tool/hugo.toml": "", "config/tool/package.json": "{}"}, []string{"config/tool"}},
+		"workspace": {map[string]string{"pnpm-workspace.yaml": "packages: [\"config/*\", web]\n", "config/production/hugo.toml": "", "web/package.json": "{}"}, []string{"web"}},
+	} {
+		f := facts.Discover(testutil.GitFixture(t, tc.files), facts.Overrides{StackDefs: defs})
+		if !reflect.DeepEqual(f.Members, tc.want) {
+			t.Errorf("%s: members %v, want %v", name, f.Members, tc.want)
+		}
+		if name == "one site" && !reflect.DeepEqual(f.Stacks, []string{"hugo"}) {
+			t.Errorf("one site: stacks %v, want [hugo]", f.Stacks)
+		}
+	}
+}
+
+// A directory the root's build compiles is a part of it, not a subproject:
+// by the marker's unless_root, and as well for a catalog that predates it.
 func TestPartsOfTheRootsBuildAreNoSubprojects(t *testing.T) {
 	t.Parallel()
+	old, err := stacks.Load(fstest.MapFS{
+		"stacks/cpp.yaml":    {Data: []byte("id: cpp\ntitle: C\ndetect: [{file: CMakeLists.txt}]\n")},
+		"stacks/dotnet.yaml": {Data: []byte("id: dotnet\ntitle: N\ndetect: [{glob: \"*.slnx\"}, {glob: \"*.csproj\"}]\n")},
+		"stacks/go.yaml":     {Data: []byte("id: go\ntitle: G\ndetect: [{file: go.mod}]\n")},
+		"stacks/node.yaml":   {Data: []byte("id: node\ntitle: J\ndetect: [{file: package.json}]\n")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, tc := range map[string]struct {
 		files map[string]string
 		want  []string
@@ -156,8 +197,10 @@ func TestPartsOfTheRootsBuildAreNoSubprojects(t *testing.T) {
 		"cmake":             {map[string]string{"CMakeLists.txt": "add_subdirectory(src)\n", "src/CMakeLists.txt": "", "lib/go.mod": "module x\n"}, []string{"lib"}},
 		"cmake, one target": {map[string]string{"CMakeLists.txt": "# add_subdirectory(src)\n", "tool/CMakeLists.txt": ""}, []string{"tool"}},
 	} {
-		if f := facts.Discover(testutil.GitFixture(t, tc.files), facts.Overrides{}); !reflect.DeepEqual(f.Members, tc.want) {
-			t.Errorf("%s: members %v, want %v", name, f.Members, tc.want)
+		for set, defs := range map[string][]stacks.Def{"legacy": nil, "a catalog before level 8": old} {
+			if f := facts.Discover(testutil.GitFixture(t, tc.files), facts.Overrides{StackDefs: defs}); !reflect.DeepEqual(f.Members, tc.want) {
+				t.Errorf("%s, %s: members %v, want %v", name, set, f.Members, tc.want)
+			}
 		}
 	}
 }

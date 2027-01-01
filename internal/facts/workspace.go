@@ -18,12 +18,12 @@ import (
 // only directories that contain a stack manifest count, so a `packages/*`
 // glob does not turn a README folder into a scope. A member with its own
 // .git (a submodule or a separate checkout) is a repository, not a scope.
-func workspaceMembers(r *repo.Repo, manifests []string) []string {
+func workspaceMembers(r *repo.Repo, markers []stacks.Marker) []string {
 	set := map[string]bool{}
 	add := func(dirs []string) {
 		for _, d := range dirs {
 			d = strings.Trim(strings.TrimPrefix(d, "./"), "/")
-			if d != "" && d != "." && !InNotProject(d) && hasManifest(r, d, manifests) && !ownRepo(r, d) {
+			if d != "" && d != "." && !InNotProject(d) && marked(r, d, markers) && !ownRepo(r, d) {
 				set[d] = true
 			}
 		}
@@ -42,25 +42,6 @@ func workspaceMembers(r *repo.Repo, manifests []string) []string {
 	return out
 }
 
-var addSubdirectoryRe = regexp.MustCompile(`(?mi)^\s*add_subdirectory\s*\(`)
-
-// withoutBuiltByRoot leaves out the manifests that mark a part of the root's
-// build and no project of its own: the project files under a .NET solution,
-// and the CMakeLists.txt of the directories a CMake project adds.
-func withoutBuiltByRoot(r *repo.Repo, manifests []string) []string {
-	solution := atRoot(r, "*.sln") || atRoot(r, "*.slnx")
-	cmake, _ := r.Text("CMakeLists.txt")
-	adds := addSubdirectoryRe.MatchString(cmake)
-	return slices.DeleteFunc(slices.Clone(manifests), func(m string) bool {
-		return solution && (m == "*.csproj" || m == "*.fsproj") || adds && m == "CMakeLists.txt"
-	})
-}
-
-// atRoot reports whether a file directly in the directory matches the name.
-func atRoot(r *repo.Repo, name string) bool {
-	return slices.ContainsFunc(r.Glob(name), func(f string) bool { return !strings.Contains(f, "/") })
-}
-
 // ownStacks leaves out the stacks the root has only through a project that
 // is checked by itself: the .csproj in services/billing/ is that project's.
 func ownStacks(r *repo.Repo, defs []stacks.Def, found, members []string) []string {
@@ -69,9 +50,9 @@ func ownStacks(r *repo.Repo, defs []stacks.Def, found, members []string) []strin
 		if !ok {
 			return false
 		}
-		names := stacks.Manifests([]stacks.Def{d})
-		return !slices.ContainsFunc(names, func(n string) bool { return r.Has(n) || atRoot(r, n) }) &&
-			slices.ContainsFunc(members, func(m string) bool { return hasManifest(r, m, names) })
+		markers := stacks.ProjectMarkers([]stacks.Def{d})
+		return !slices.ContainsFunc(markers, func(m stacks.Marker) bool { return m.AtRoot(r) }) &&
+			slices.ContainsFunc(members, func(dir string) bool { return marked(r, dir, markers) })
 	})
 }
 
@@ -98,17 +79,9 @@ func ownRepo(r *repo.Repo, dir string) bool {
 	return err == nil
 }
 
-func hasManifest(r *repo.Repo, dir string, manifests []string) bool {
-	for _, m := range manifests {
-		if strings.ContainsAny(m, "*?[") {
-			if len(r.Glob(dir+"/"+m)) > 0 {
-				return true
-			}
-		} else if r.Has(dir + "/" + m) {
-			return true
-		}
-	}
-	return false
+// marked reports whether one of the markers makes the directory a project.
+func marked(r *repo.Repo, dir string, markers []stacks.Marker) bool {
+	return slices.ContainsFunc(markers, func(m stacks.Marker) bool { return m.MarksDir(r, dir) })
 }
 
 func goWorkMembers(r *repo.Repo) []string {
@@ -251,11 +224,12 @@ const nestedDepth = 2
 // such as a `frontend/` with its own package.json next to a Go module, or
 // `services/billing/`. Only tracked manifests up to nestedDepth down count,
 // so dependencies and build output are never mistaken for projects; what
-// sits inside a found project belongs to it.
-func nestedProjects(r *repo.Repo, manifests []string) []string {
+// sits inside a found project belongs to it, and what the root builds to the root.
+func nestedProjects(r *repo.Repo, markers []stacks.Marker) []string {
 	if !r.HasGit() {
 		return nil
 	}
+	markers = slices.DeleteFunc(slices.Clone(markers), func(m stacks.Marker) bool { return m.BuiltByRoot(r) })
 	set := map[string]bool{}
 	for _, f := range r.TrackedInScope() {
 		dir, name := path.Split(f)
@@ -263,7 +237,7 @@ func nestedProjects(r *repo.Repo, manifests []string) []string {
 		if dir == "" || strings.Count(dir, "/") >= nestedDepth || InNotProject(dir) || hidden(dir) {
 			continue
 		}
-		if slices.ContainsFunc(manifests, func(m string) bool { ok, _ := path.Match(m, name); return ok }) {
+		if slices.ContainsFunc(markers, func(m stacks.Marker) bool { return m.Marks(dir, name) }) {
 			set[dir] = true
 		}
 	}

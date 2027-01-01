@@ -216,7 +216,7 @@ func Discover(r *repo.Repo, ov Overrides) Facts {
 		f.Container = ContainerDevcontainer
 	}
 	f.Sources["container"] = SourceDetected
-	f.Layout, f.Members = detectLayout(r, stacks.Manifests(defs))
+	f.Layout, f.Members = detectLayout(r, stacks.ProjectMarkers(defs))
 	f.Sources["layout"] = SourceDetected
 	if f.Layout == "nested" {
 		f.Stacks = ownStacks(r, defs, f.Stacks, f.Members)
@@ -333,11 +333,11 @@ func detectVisibility(r *repo.Repo) Visibility {
 	return VisibilityUnknown
 }
 
-func detectLayout(r *repo.Repo, manifests []string) (string, []string) {
-	if members := workspaceMembers(r, manifests); len(members) > 0 {
+func detectLayout(r *repo.Repo, markers []stacks.Marker) (string, []string) {
+	if members := workspaceMembers(r, markers); len(members) > 0 {
 		return "workspace", members
 	}
-	if members := nestedProjects(r, withoutBuiltByRoot(r, manifests)); len(members) > 0 {
+	if members := nestedProjects(r, markers); len(members) > 0 {
 		return "nested", members
 	}
 	return "single", nil

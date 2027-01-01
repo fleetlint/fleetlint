@@ -50,8 +50,9 @@ const APIVersion = "fleetlint.org/v1"
 // artifact definition, `artifact` in an implementation keyed by artifact,
 // `facts.artifacts` entries with a name and workflows, `find`/`findall`),
 // `locate:` on rules; `combine:` and `artifact_workflows()` are gone.
+// Level 8: `not_in:` and `unless_root:` on the markers of a stack.
 const (
-	EngineLevel    = 7
+	EngineLevel    = 8
 	MinEngineLevel = 1
 )
 
