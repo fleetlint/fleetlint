@@ -195,7 +195,7 @@ func assignMakeVar(vars map[string]string, line string) bool {
 }
 
 // expandMakeVars replaces $(NAME) and ${NAME} with simple assignments of the
-// same Makefile, a few levels deep, so a rule sees `go run …/go-licenses
+// same Makefile, a few levels deep, so a rule sees `go run .../go-licenses
 // check` where the recipe says `$(GO_LICENSES) check`. Anything else stays.
 func expandMakeVars(line string, vars map[string]string) string {
 	for range 5 {

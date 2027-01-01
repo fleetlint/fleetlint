@@ -59,6 +59,12 @@ repos:
         language: system
         types: [go]
         pass_filenames: false
+      - id: actionlint
+        name: actionlint
+        entry: bash -c 'PATH="$PWD/bin/tools:$PATH" exec actionlint'
+        language: system
+        files: ^\.github/workflows/
+        pass_filenames: false
       - id: go-mod-tidy
         name: go mod tidy is clean
         entry: go mod tidy -diff

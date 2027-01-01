@@ -12,5 +12,8 @@ overrides:
     reason: "nolintlint already requires a specific linter and an explanation on every suppression"
 exceptions:
   - rule: slop/huge-commits
-    match: "re:(initial public commit|take presets and templates from the catalog module|user documentation moves to the docs repository)"
-    reason: "the initial import and the moves of the catalog and the documentation into their own repositories"
+    match: "re:(initial public commit|take presets and templates from the catalog module|user documentation moves to the docs repository|support Terraform, Helm, Ansible, Swift and Elixir)"
+    reason: "the initial import, the moves of the catalog and the documentation into their own repositories, and five stacks that arrived together"
+  - rule: slop/emoji-in-code
+    match: "internal/report/sarif_test.go"
+    reason: "the test checks character offsets with characters outside the basic plane"
