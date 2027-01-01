@@ -106,7 +106,7 @@ func TestRunnerFilesHoldTheStacksCommands(t *testing.T) {
 }
 
 // A stack without recipes, and one whose files the commands do not fit,
-// keep the TODO; with another stack's commands next to it as well.
+// keep the placeholder; with another stack's commands next to it as well.
 func TestTODOsStayWhereNothingIsKnown(t *testing.T) {
 	t.Parallel()
 	xcode := composed(t, "Makefile", fix.Project{Stack: "swift", Read: reader(nil)})

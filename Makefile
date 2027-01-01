@@ -26,6 +26,8 @@ GOVULNCHECK_VERSION ?= v1.11.0
 GOCOVER_VERSION     ?= v1.6.0
 # renovate: datasource=go depName=github.com/go-gremlins/gremlins
 GREMLINS_VERSION    ?= v0.10.2
+# renovate: datasource=go depName=github.com/rhysd/actionlint
+ACTIONLINT_VERSION  ?= v1.7.12
 # Tools are built with this module's toolchain: golangci-lint refuses code that targets a newer Go than it was built with.
 TOOLCHAIN   := $(shell go env GOVERSION)
 # `make tools` installs into bin/tools/, not the GOPATH/bin other projects share and rebuild with
@@ -55,14 +57,16 @@ tools: ## install the pinned Go tools the gates use (CI runs this; gitleaks, syf
 	GOBIN=$(TOOLS_BIN) GOTOOLCHAIN=$(TOOLCHAIN) go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 	GOBIN=$(TOOLS_BIN) GOTOOLCHAIN=$(TOOLCHAIN) go install github.com/boumenot/gocover-cobertura@$(GOCOVER_VERSION)
 	GOBIN=$(TOOLS_BIN) GOTOOLCHAIN=$(TOOLCHAIN) go install github.com/go-gremlins/gremlins/cmd/gremlins@$(GREMLINS_VERSION)
+	GOBIN=$(TOOLS_BIN) GOTOOLCHAIN=$(TOOLCHAIN) go install github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
 
 fmt: ## format in place
 	golangci-lint fmt
 
-lint: ## format check + linters + vet, warnings as errors
+lint: ## format check + linters + vet + workflows, warnings as errors
 	golangci-lint fmt --diff
 	golangci-lint run
 	go vet $(PKGS)
+	actionlint
 
 test: ## all tests with the race detector, shuffled
 	go test -race -shuffle=on $(PKGS)

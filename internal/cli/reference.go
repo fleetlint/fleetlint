@@ -29,7 +29,7 @@ var environment = []docs.EnvVar{
 	{Names: []string{"GITHUB_ACTIONS"}, Doc: "Set by GitHub Actions: with `GITHUB_SERVER_URL`, the GitHub Enterprise Server running the job, which fleetlint then treats as a known GitHub host."},
 	{Names: []string{"GITEA_ACTIONS", "FORGEJO_ACTIONS", "GITHUB_SERVER_URL"}, Doc: "Set by Gitea and Forgejo Actions: the instance running the job, which fleetlint then treats as a known Gitea host."},
 	{Names: []string{"GITLAB_CI", "CI_SERVER_HOST", "CI_API_V4_URL"}, Doc: "Set by GitLab CI: the instance running the job and its API, which fleetlint then treats as a known GitLab host."},
-	{Names: []string{"FLEETLINT_VERIFY"}, Doc: "`cosign` makes `install.sh` fail unless cosign is installed and verifies the signature of the release's `checksums.txt` (`curl … | FLEETLINT_VERIFY=cosign sh`).", InstallOnly: true},
+	{Names: []string{"FLEETLINT_VERIFY"}, Doc: "`cosign` makes `install.sh` fail unless cosign is installed and verifies the signature of the release's `checksums.txt` (`curl ... | FLEETLINT_VERIFY=cosign sh`).", InstallOnly: true},
 }
 
 // reference is what cli-reference.md documents: a fresh command tree,
