@@ -5,6 +5,8 @@ Format: Keep a Changelog. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.13.0] - 2027-01-01
+
 Engine level 8: a catalog whose stacks use one of the keys below needs this version. Catalogs for levels 1 to 7 still run.
 
 ### Added
