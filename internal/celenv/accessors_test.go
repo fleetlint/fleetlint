@@ -9,6 +9,7 @@ import (
 	"github.com/fleetlint/fleetlint/internal/celenv"
 	"github.com/fleetlint/fleetlint/internal/facts"
 	"github.com/fleetlint/fleetlint/internal/model"
+	"github.com/fleetlint/fleetlint/internal/stacks"
 	"github.com/fleetlint/fleetlint/internal/testutil"
 )
 
@@ -239,6 +240,28 @@ func TestCommitStats(t *testing.T) {
 		got, err := env.Check(expr, nil)
 		if err != nil || got != want {
 			t.Errorf("%s = %v (%v), want %v", expr, got, err, want)
+		}
+	}
+}
+
+// The catalog's stacks say what source code is.
+func TestCodegrepReadsTheStacksSourceFiles(t *testing.T) {
+	t.Parallel()
+	r := testutil.GitFixture(t, map[string]string{"lib/a.ex": "# TODO x\n", "b.go": "// TODO x\n"})
+	for name, tc := range map[string]struct {
+		defs []stacks.Def
+		want string
+	}{
+		"older catalog": {nil, "b.go"},
+		"level 8":       {[]stacks.Def{{ID: "elixir", Source: []string{".ex"}}}, "lib/a.ex"},
+	} {
+		env, err := celenv.New(context.Background(), r, facts.Facts{}, tc.defs...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ok, err := env.Check(`codegrep("code", "TODO").map(m, m.path) == ["`+tc.want+`"]`, nil)
+		if err != nil || !ok {
+			t.Errorf("%s: want %s only (%v)", name, tc.want, err)
 		}
 	}
 }

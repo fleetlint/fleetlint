@@ -1,25 +1,13 @@
 # Stack detection for catalogs older than engine level 3, which ship no
-# stacks/ directory. Frozen: new stacks go into the catalog. Its unless_root
-# also completes the stacks of catalogs older than engine level 8.
+# stacks/ directory. Frozen: new stacks go into the catalog.
 - id: cpp
   title: C/C++
-  detect:
-    - {file: CMakeLists.txt, unless_root: [{file: CMakeLists.txt, contains: '(?mi)^\s*add_subdirectory\s*\('}]}
-    - {file: meson.build}
-    - {file: conanfile.txt}
-    - {file: conanfile.py}
-    - {file: vcpkg.json}
+  detect: [{file: CMakeLists.txt}, {file: meson.build}, {file: conanfile.txt}, {file: conanfile.py}, {file: vcpkg.json}]
   devcontainer: {image: "mcr.microsoft.com/devcontainers/cpp:1"}
   run_image: "mcr.microsoft.com/devcontainers/cpp:1"
 - id: dotnet
   title: .NET
-  detect:
-    - {file: global.json}
-    - {file: Directory.Build.props}
-    - {glob: "*.sln"}
-    - {glob: "*.slnx"}
-    - {glob: "*.csproj", unless_root: [{glob: "*.sln"}, {glob: "*.slnx"}]}
-    - {glob: "*.fsproj", unless_root: [{glob: "*.sln"}, {glob: "*.slnx"}]}
+  detect: [{file: global.json}, {file: Directory.Build.props}, {glob: "*.sln"}, {glob: "*.slnx"}, {glob: "*.csproj"}, {glob: "*.fsproj"}]
   devcontainer: {feature: "ghcr.io/devcontainers/features/dotnet:1"}
   run_image: "mcr.microsoft.com/devcontainers/dotnet:9.0"
   lockfile_maintenance: true

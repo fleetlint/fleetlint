@@ -228,6 +228,12 @@
   "slop/escape-hatches": [
     {
       "pass": {
+        "mix.exs": "x\n",
+        "lib/a.ex": "# true as long as any of them matches\n@spec get(map, any) :: any\ndefp ok?(_, :any), do: true\n"
+      }
+    },
+    {
+      "pass": {
         "go.mod": "module x\n",
         "src/main.rs": "fn main() { let x = y.unwrap(); }\n"
       },

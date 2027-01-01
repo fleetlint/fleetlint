@@ -13,6 +13,7 @@ import (
 	"github.com/fleetlint/fleetlint/internal/fix"
 	"github.com/fleetlint/fleetlint/internal/model"
 	"github.com/fleetlint/fleetlint/internal/repo"
+	"github.com/fleetlint/fleetlint/internal/stacks"
 )
 
 // Plan plans the failing rules of a run (all, or those in only); a rule
@@ -156,18 +157,13 @@ func templatesFor(run *engine.Run) fix.Templates {
 
 // project describes a scope for the templates: its stack and, for the root,
 // the nested projects that share its hook configuration and workflow.
-// infrastructure are the stacks that describe where code runs. Next to a
-// stack with code of its own they come second: a Go service with an
-// ansible.cfg is a Go project.
-var infrastructure = map[string]bool{"ansible": true, "helm": true, "terraform": true}
-
 func project(r *repo.Repo, run *engine.Run, scope string) fix.Project {
-	stacks := stacksOf(run, scope)
-	p := fix.Project{Runner: runner(run, stacks), Read: r.Text}
+	own := stacksOf(run, scope)
+	p := fix.Project{Runner: runner(run, own), Read: r.Text, Stacks: stackDefs(run)}
 	if scope == "" {
 		p.Container = run.Facts.Container
 	}
-	for i, s := range stacks {
+	for i, s := range own {
 		if i == 0 {
 			p.Stack = s
 			continue
@@ -202,16 +198,26 @@ func runner(run *engine.Run, stacks []string) string {
 	return have.Kind
 }
 
+// stackDefs are the stack definitions of the run's catalog.
+func stackDefs(run *engine.Run) []stacks.Def {
+	if run.Config != nil && run.Config.Stacks != nil {
+		return run.Config.Stacks
+	}
+	return stacks.Legacy()
+}
+
 // stacksOf lists a scope's stacks, those with code first.
 func stacksOf(run *engine.Run, scope string) []string {
 	for _, s := range run.Scopes {
 		if s.Path == scope {
 			out := slices.Clone(s.Facts.Stacks)
+			defs := stackDefs(run)
+			infrastructure := func(id string) bool { d, _ := stacks.Find(defs, id); return d.Infrastructure }
 			slices.SortStableFunc(out, func(a, b string) int {
 				switch {
-				case infrastructure[a] == infrastructure[b]:
+				case infrastructure(a) == infrastructure(b):
 					return 0
-				case infrastructure[b]:
+				case infrastructure(b):
 					return -1
 				}
 				return 1

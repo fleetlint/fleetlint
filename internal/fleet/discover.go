@@ -6,25 +6,41 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 
+	"github.com/fleetlint/fleetlint/internal/catalog"
 	"github.com/fleetlint/fleetlint/internal/repo"
+	"github.com/fleetlint/fleetlint/internal/stacks"
 )
 
 // DiscoverDepth is how many directory levels below the root discovery looks.
 const DiscoverDepth = 4
 
-// projectMarkers are files that make a directory a project worth checking.
-var projectMarkers = map[string]bool{
-	"go.mod": true, "package.json": true, "pyproject.toml": true, "setup.py": true, "requirements.txt": true,
-	"Cargo.toml": true, "pom.xml": true, "build.gradle": true, "build.gradle.kts": true, "composer.json": true,
-	"Gemfile": true, "pubspec.yaml": true, "Makefile": true, "justfile": true, "Dockerfile": true,
+// projectFiles are files without a stack that make a directory a project
+// worth checking; the stacks' markers and source files do too.
+var projectFiles = map[string]bool{
+	"Makefile": true, "justfile": true, "Dockerfile": true,
 	"docker-compose.yml": true, "compose.yaml": true, "index.html": true,
 }
 
-// sourceExts are file types that make a directory a project even without a manifest.
-var sourceExts = map[string]bool{".go": true, ".py": true, ".sh": true, ".js": true, ".ts": true, ".rs": true, ".kt": true, ".java": true, ".html": true}
+// marksProject tells by its name whether a file makes a directory a project.
+// A walk spans repositories with catalogs of their own, so it goes by the
+// stacks of the built-in one.
+var marksProject = sync.OnceValue(func() func(name string) bool {
+	defs, err := catalog.Builtin().StackDefs()
+	if err != nil {
+		defs = stacks.Legacy()
+	}
+	markers, source := stacks.ProjectMarkers(defs), stacks.SourceExts(defs)
+	return func(name string) bool {
+		ext := filepath.Ext(name)
+		return projectFiles[name] || source[ext] || ext == ".html" ||
+			slices.ContainsFunc(markers, func(m stacks.Marker) bool { return m.Names(name) })
+	}
+})
 
 // Discovered is what a directory walk found.
 type Discovered struct {
@@ -159,7 +175,7 @@ func isProject(dir string) bool {
 		return false
 	}
 	for _, e := range entries {
-		if !e.IsDir() && (projectMarkers[e.Name()] || sourceExts[filepath.Ext(e.Name())]) {
+		if !e.IsDir() && marksProject()(e.Name()) {
 			return true
 		}
 	}

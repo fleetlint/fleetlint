@@ -20,7 +20,7 @@ func TestDiscoverReposGroupsAndUnversioned(t *testing.T) {
 		}
 	}
 	testutil.WriteFiles(t, root, map[string]string{
-		"script/run.py": "print(1)\n", "script/lib/more.py": "x\n", "app/package.json": "{}\n", "notes/readme.txt": "x\n",
+		"script/run.py": "print(1)\n", "script/lib/more.py": "x\n", "app/package.json": "{}\n", "chart/Chart.yaml": "name: x\n", "net/App.csproj": "<Project/>\n", "notes/readme.txt": "x\n",
 		"suite/README.md": "x\n",
 	})
 	found, err := fleet.Discover(root, fleet.DiscoverDepth, []string{"vendored/**"})
@@ -36,7 +36,7 @@ func TestDiscoverReposGroupsAndUnversioned(t *testing.T) {
 	if !slices.Equal(repos, want) {
 		t.Errorf("repos %v, want %v (a repository is not descended into; colliding names keep their parents)", repos, want)
 	}
-	if want := []string{"app", "script"}; !slices.Equal(found.Unversioned, want) {
+	if want := []string{"app", "chart", "net", "script"}; !slices.Equal(found.Unversioned, want) {
 		t.Errorf("unversioned %v, want %v (topmost project directories only, none that hold repositories)", found.Unversioned, want)
 	}
 	if _, err := fleet.Discover(root, 4, []string{"[bad"}); err == nil {

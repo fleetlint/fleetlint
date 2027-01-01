@@ -11,15 +11,9 @@ import (
 	"cel.dev/cel-go/common/types/ref"
 )
 
-// Source files codegrep looks at, and the paths it never reads: vendored,
-// generated and build output.
+// The paths codegrep never reads (vendored, generated and build output) and
+// those that hold tests. What source code is, the stacks say.
 var (
-	codeExts = map[string]bool{
-		".go": true, ".py": true, ".rs": true, ".ts": true, ".tsx": true, ".js": true, ".jsx": true, ".mjs": true,
-		".cjs": true, ".kt": true, ".kts": true, ".java": true, ".dart": true, ".swift": true, ".sh": true,
-		".rb": true, ".php": true, ".cs": true, ".fs": true, ".c": true, ".cc": true, ".cpp": true, ".h": true,
-		".hpp": true, ".vue": true, ".svelte": true, ".scala": true,
-	}
 	codeSkipRe = regexp.MustCompile(`(^|/)(vendor|third_party|node_modules|build|dist|target|out|\.dart_tool|\.gradle|coverage|generated)/` +
 		`|\.(g|freezed|gr|mocks|config)\.dart$|\.pb\.go$|_pb2\.py$|\.min\.js$|(^|/)l10n/app_localizations[^/]*\.dart$`)
 	testPathRe = regexp.MustCompile(`(^|/)(test|tests|__tests__|spec|androidTest|integration_test|testdata|e2e|cypress)/|_test\.|\.test\.|\.spec\.|\.cy\.|_spec\.rb$|(^|/)(test_[^/]*|tests|conftest)\.py$|Tests?\.(kt|java|cs)$`)
@@ -62,7 +56,7 @@ func (e *Env) codegrep(kind, re string) ([]any, error) {
 	}
 	out := []any{}
 	for _, p := range e.repo.TrackedInScope() {
-		if !codeFile(kind, p) {
+		if !e.source[path.Ext(p)] || !codeFile(kind, p) {
 			continue
 		}
 		text, ok := e.repo.Text(p)
@@ -78,9 +72,9 @@ func (e *Env) codegrep(kind, re string) ([]any, error) {
 	return out, nil
 }
 
-// codeFile reports whether codegrep reads the path for the given kind.
+// codeFile reports whether codegrep reads a source file for the given kind.
 func codeFile(kind, p string) bool {
-	if !codeExts[path.Ext(p)] || codeSkipRe.MatchString(p) {
+	if codeSkipRe.MatchString(p) {
 		return false
 	}
 	isTest := testPathRe.MatchString(p)

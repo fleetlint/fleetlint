@@ -104,6 +104,10 @@ func TestLoadRefusesBrokenDefinitions(t *testing.T) {
 		"unless_root, no file":   "id: x\ntitle: X\ndetect: [{file: a, unless_root: [{contains: b}]}]\n",
 		"unless_root, a path":    "id: x\ntitle: X\ndetect: [{file: a, unless_root: [{file: b/c}]}]\n",
 		"unless_root, bad regex": "id: x\ntitle: X\ndetect: [{file: a, unless_root: [{file: b, contains: \"(\"}]}]\n",
+		"bad source":             "id: x\ntitle: X\ndetect: [{file: a}]\nsource: [go]\n",
+		"bad release":            "id: x\ntitle: X\ndetect: [{file: a}]\nrelease: ../x\n",
+		"note without text":      "id: x\ntitle: X\ndetect: [{file: a}]\nlockfile_notes: [{file: a}]\n",
+		"note, bad regex":        "id: x\ntitle: X\ndetect: [{file: a}]\nlockfile_notes: [{file: a, contains: \"(\", note: n}]\n",
 		"unknown key":            "id: x\ntitle: X\ndetect: [{file: a}]\nlanguage: x\n",
 	}
 	for name, body := range cases {
@@ -117,5 +121,43 @@ func TestLoadRefusesBrokenDefinitions(t *testing.T) {
 	}
 	if defs, err := stacks.Load(fstest.MapFS{}); err != nil || defs != nil {
 		t.Fatalf("no stacks/ directory is no definitions and no error: %v %v", defs, err)
+	}
+}
+
+// What was built in before engine level 8 holds for the stacks of older
+// catalogs; a catalog that uses a key of level 8 says it all itself.
+func TestTraitsOfOlderCatalogs(t *testing.T) {
+	t.Parallel()
+	load := func(extra string) []stacks.Def {
+		defs, err := stacks.Load(fstest.MapFS{
+			"stacks/go.yaml":   {Data: []byte("id: go\ntitle: Go\ndetect: [{file: go.mod}]\n")},
+			"stacks/helm.yaml": {Data: []byte("id: helm\ntitle: Helm\ndetect: [{file: Chart.yaml}]\n")},
+			"stacks/ruby.yaml": {Data: []byte("id: ruby\ntitle: Ruby\ndetect: [{file: Gemfile}]\n" + extra)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return defs
+	}
+	old := load("")
+	if g := old[0]; g.Release != "goreleaser" || !reflect.DeepEqual(g.PostUpdateOptions, []string{"gomodTidy"}) || !old[1].Infrastructure {
+		t.Errorf("an older catalog lost what was built in: %+v", old)
+	}
+	if src := stacks.SourceExts(old); !src[".go"] || !src[".swift"] || !src[".sh"] || src[".ex"] {
+		t.Errorf("an older catalog's source files: %v", src)
+	}
+	if n := stacks.NoteFor(old, "web/Gemfile", "gem 'x'"); n != "web/Gemfile has new gems: run `bundle install` and commit Gemfile.lock with it" {
+		t.Errorf("note %q", n)
+	}
+	own := load("source: [.rb]\n")
+	if own[0].Release != "" || own[1].Infrastructure || stacks.NoteFor(own, "Gemfile", "x") != "" {
+		t.Errorf("a level 8 catalog is taken at its word: %+v", own)
+	}
+	if src := stacks.SourceExts(own); !src[".rb"] || !src[".sh"] || src[".go"] {
+		t.Errorf("a level 8 catalog's source files: %v", src)
+	}
+	note := load("lockfile_notes: [{file: Gemfile, contains: 'gem ', note: run it}]\n")
+	if stacks.NoteFor(note, "Gemfile", "source 'x'") != "" || stacks.NoteFor(note, "Gemfile", "gem 'x'") != "Gemfile run it" {
+		t.Error("a note goes with the text it names")
 	}
 }

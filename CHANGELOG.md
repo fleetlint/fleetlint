@@ -5,11 +5,16 @@ Format: Keep a Changelog. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
-Engine level 8: a catalog whose stacks use `not_in` or `unless_root` needs this version. Catalogs for levels 1 to 7 still run.
+Engine level 8: a catalog whose stacks use one of the keys below needs this version. Catalogs for levels 1 to 7 still run.
 
 ### Added
 
 - A stack's markers say when a file marks no project of its own: `not_in` names directories where it does not count (`config/*` for a `hugo.toml`, the environments of one site), and `unless_root` the files at the root whose build covers it (a .NET solution, a `CMakeLists.txt` with `add_subdirectory`). The .NET and CMake cases were built into fleetlint and stay so for older catalogs.
+- A stack says what fleetlint had built in for some: `source` (extensions of its source files, which the rules about code read), `infrastructure` (it comes second next to a stack with code), `release` (the template its release workflow publishes with), `post_update_options` (for the generated Renovate configuration) and `lockfile_notes` (what to run after a fix added packages). Older catalogs keep the built-in values.
+
+### Changed
+
+- `fleet --discover` knows a project directory outside git by the markers and source files of the catalog's stacks, so .NET, C/C++, Swift, Elixir, Terraform and Helm projects are listed too.
 
 ## [0.12.0] - 2026-12-31
 

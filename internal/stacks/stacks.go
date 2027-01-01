@@ -36,6 +36,34 @@ type Def struct {
 	RunImage string `yaml:"run_image,omitempty" json:"run_image,omitempty"`
 	// LockfileMaintenance: the package manager keeps a lockfile Renovate can refresh.
 	LockfileMaintenance bool `yaml:"lockfile_maintenance,omitempty" json:"lockfile_maintenance,omitempty"`
+	// Source lists the extensions of the stack's source files (`.go`).
+	Source []string `yaml:"source,omitempty" json:"source,omitempty"`
+	// Infrastructure: the stack describes where code runs. Next to a stack
+	// with code of its own it comes second: a Go service with an ansible.cfg
+	// is a Go project.
+	Infrastructure bool `yaml:"infrastructure,omitempty" json:"infrastructure,omitempty"`
+	// Release names the template that builds and publishes a release,
+	// templates/release/<name>.yml; empty is DefaultRelease.
+	Release string `yaml:"release,omitempty" json:"release,omitempty"`
+	// PostUpdateOptions go into the generated Renovate configuration.
+	PostUpdateOptions []string `yaml:"post_update_options,omitempty" json:"post_update_options,omitempty"`
+	// LockfileNotes remind of the lockfile when a fix adds dependencies.
+	LockfileNotes []LockfileNote `yaml:"lockfile_notes,omitempty" json:"lockfile_notes,omitempty"`
+}
+
+// DefaultRelease builds with the task runner's dist target and signs,
+// attests and publishes step by step.
+const DefaultRelease = "dist"
+
+// LockfileNote is what to do by hand after a fix added text matching
+// Contains (any text when empty) to a manifest of that name: an install in
+// locked mode refuses the manifest until its lockfile is updated.
+type LockfileNote struct {
+	File     string `yaml:"file" json:"file"`
+	Contains string `yaml:"contains,omitempty" json:"contains,omitempty"`
+	Note     string `yaml:"note" json:"note"`
+
+	contains *regexp.Regexp
 }
 
 // Devcontainer names the dev container feature (with options) or image, or
@@ -129,6 +157,7 @@ var legacy = sync.OnceValue(func() []Def {
 			panic("stacks: legacy.yaml: " + err.Error())
 		}
 	}
+	completeOld(defs)
 	return defs
 })
 
@@ -156,30 +185,8 @@ func Load(fsys fs.FS) ([]Def, error) {
 		defs = append(defs, d)
 	}
 	sort.Slice(defs, func(i, j int) bool { return defs[i].ID < defs[j].ID })
-	addUnlessRoot(defs)
+	completeOld(defs)
 	return defs, checkRefs(defs)
-}
-
-// addUnlessRoot gives the markers of a catalog written before engine level
-// 8, which could not say it, the unless_root of the legacy set: what a .NET
-// solution or a CMake project at the root builds was no project then either.
-func addUnlessRoot(defs []Def) {
-	for _, d := range defs {
-		if slices.ContainsFunc(d.Detect, func(m Marker) bool { return len(m.NotIn)+len(m.UnlessRoot) > 0 }) {
-			return
-		}
-	}
-	for _, d := range defs {
-		old, _ := Find(legacy(), d.ID)
-		for i := range d.Detect {
-			m := &d.Detect[i]
-			for _, o := range old.Detect {
-				if o.File == m.File && o.Glob == m.Glob {
-					m.UnlessRoot = o.UnlessRoot
-				}
-			}
-		}
-	}
 }
 
 func loadDef(fsys fs.FS, name string) (Def, error) {
@@ -226,6 +233,9 @@ func (d *Def) validate() error {
 		if err := d.Detect[i].validate(); err != nil {
 			return fmt.Errorf("stack %s: detect[%d]: %w", d.ID, i, err)
 		}
+	}
+	if err := d.validateTraits(); err != nil {
+		return fmt.Errorf("stack %s: %w", d.ID, err)
 	}
 	return nil
 }
