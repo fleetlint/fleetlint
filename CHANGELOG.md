@@ -5,6 +5,18 @@ Format: Keep a Changelog. Versioning: Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.13.1] - 2027-01-01
+
+### Changed
+
+- Catalog 0.10.0 is built in, the first written for engine level 8. Rules that read source code also read Elixir (`.ex`, `.exs`) and Terraform (`.tf`, `.tofu`) files, so a repository with such files may report more than it did.
+
+### Fixed
+
+- The environments of a Hugo site (`config/production/hugo.toml`) are no subprojects of their own.
+- `deps/license-check` recognises `go-licenses` run with its version (`go run github.com/google/go-licenses/v2@v2.0.1 check`).
+- `ci/actions-pinned` accepts `$CI_COMMIT_SHA` as the version of a GitLab include.
+
 ## [0.13.0] - 2027-01-01
 
 Engine level 8: a catalog whose stacks use one of the keys below needs this version. Catalogs for levels 1 to 7 still run.
